@@ -4,6 +4,7 @@ A tiny shared pixel-art flower shop. Everyone who opens the page walks around th
 
 - plant a seed (or draw their own flower), water other people's pots, and claim a flower once it blooms
 - carry a claimed flower and set it down anywhere in the building
+- float jellyfish in the air and put furniture on the floors, from presets or drawn by hand
 - rename themselves, change outfits, or draw their own character pixel by pixel
 - leave emotes, poke each other, and click the sky to release butterflies
 - switch night mode (it also follows the clock)
@@ -16,7 +17,7 @@ A tiny shared pixel-art flower shop. Everyone who opens the page walks around th
 | Page, canvas renderer, UI | `public/index.html`, `public/app.js` (plain JS, no build step) |
 | Worker: static assets, X login, routing | `src/index.ts` (`export default`) |
 | Shop state and live sync | `FlowerShopDO` in `src/index.ts`: one Durable Object with SQLite storage, WebSocket hibernation, and an alarm that grows the plants |
-| Starter flower art | `src/templates.ts` |
+| Preset art for flowers, jellyfish and furniture | `src/templates.ts` |
 | Font | Fusion Pixel 12px, SIL OFL (`public/fonts/OFL.txt`) |
 
 The whole shop is a single Durable Object, named by the `SHOP_ID` variable. Change `SHOP_ID` and you get a fresh, empty shop; set it back and the old one returns.
@@ -25,6 +26,20 @@ What lives where:
 
 - **Server (Durable Object SQLite):** pots, the activity ledger, and the characters of signed-in X users.
 - **Browser (`localStorage`):** a guest's id, name, look, drawn character, last position, claimed-flower shelf, and night-mode preference.
+
+## Owner settings: what visitors can add
+
+Set `OWNER_X` to one or more X handles, separated by commas, without the `@`. When one of those accounts signs in with X, a key button appears next to the other buttons. It opens a panel where the owner chooses, for flowers, jellyfish and furniture:
+
+- whether visitors can add that kind at all
+- which presets are allowed (click a preset to toggle it)
+- whether visitors may draw their own (自己画) instead of picking a preset
+
+The server enforces these settings, and changes reach everyone in the shop straight away. They're stored in the shop's Durable Object, so they survive deploys. With no settings saved, everything is allowed.
+
+`OWNER_X` only works when X sign-in is set up (see below). Put it in `vars` in `wrangler.jsonc` (or your `wrangler.local.jsonc`), or set the `OWNER_X` repository variable for the GitHub Actions deploy.
+
+To add a preset, add an entry to `RAW` in `src/templates.ts` with `kind: "jelly"` or `kind: "furniture"` (no `kind` means a flower). Each design is 11 columns by up to 15 rows, one palette digit per pixel. The palette is `PAL` in `public/app.js`, and `0` is transparent.
 
 ## Run locally
 
@@ -66,6 +81,7 @@ npx wrangler deploy -c wrangler.local.jsonc
 | Secret | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account id |
 | Variable (optional) | `SHOP_ID` | Durable Object name to serve; set it to keep an existing shop's data |
 | Variable (optional) | `SHOP_DOMAIN` | Custom domain to attach, e.g. `flowers.example.com` |
+| Variable (optional) | `OWNER_X` | X handles that get the owner settings, e.g. `alice,bob` |
 
 ## X (Twitter) sign-in (optional)
 

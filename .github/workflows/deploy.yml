@@ -18,8 +18,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SHOP_ID: ${{ vars.SHOP_ID }}
           SHOP_DOMAIN: ${{ vars.SHOP_DOMAIN }}
+          OWNER_X: ${{ vars.OWNER_X }}
         run: |
           args=()
           if [ -n "$SHOP_ID" ]; then args+=(--var "SHOP_ID:$SHOP_ID"); fi
           if [ -n "$SHOP_DOMAIN" ]; then args+=(--domain "$SHOP_DOMAIN"); fi
+          if [ -n "$OWNER_X" ]; then args+=(--var "OWNER_X:$OWNER_X"); fi
           npx wrangler deploy "${args[@]}"

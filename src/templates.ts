@@ -1,10 +1,14 @@
-// Flower art: 11 x 15 grid, one hex char per pixel (palette index, 0 = transparent).
-// Rows are bottom-aligned: the last row sits on the soil.
+// Item art: 11 x 15 grid, one hex char per pixel (palette index, 0 = transparent).
+// Rows are bottom-aligned: a flower's last row sits on the soil, furniture's on the floor.
 export const ART_W = 11;
 export const ART_H = 15;
 export const ART_LEN = ART_W * ART_H;
 
-const RAW: Array<{ key: string; name: string; rows: string[] }> = [
+// what visitors can add to the shop; the owner picks which of these are allowed
+export const KINDS = ["flower", "jelly", "furniture"] as const;
+export type Kind = (typeof KINDS)[number];
+
+const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
   {
     key: "rose",
     name: "玫瑰",
@@ -163,6 +167,162 @@ const RAW: Array<{ key: string; name: string; rows: string[] }> = [
       "00000900000",
     ],
   },
+  // ---------- jellyfish: they float in the air ----------
+  {
+    key: "jelly-pink",
+    name: "粉水母",
+    kind: "jelly",
+    rows: [
+      "00044444000",
+      "00444444400",
+      "04424444440",
+      "04244444440",
+      "04444444440",
+      "04414441440",
+      "04444444440",
+      "00404040400",
+      "00404040400",
+      "00040404000",
+      "00040404000",
+      "00404040400",
+    ],
+  },
+  {
+    key: "jelly-moon",
+    name: "海月水母",
+    kind: "jelly",
+    rows: [
+      "00088888000",
+      "00888888800",
+      "08828888880",
+      "08288787880",
+      "08887878880",
+      "08888888880",
+      "00808080800",
+      "00080808000",
+      "00808080800",
+      "00080808000",
+      "00800080000",
+    ],
+  },
+  {
+    key: "jelly-lantern",
+    name: "灯笼水母",
+    kind: "jelly",
+    rows: [
+      "000ddddd000",
+      "00dd2dddd00",
+      "0dd2ddddd50",
+      "0ddddddd550",
+      "0d1ddd1d550",
+      "0ddddddd550",
+      "00555555500",
+      "00505050500",
+      "00050505000",
+      "00505050500",
+      "00050505000",
+      "00500050000",
+    ],
+  },
+  // ---------- furniture: it stands on the floor ----------
+  {
+    key: "chair",
+    name: "木椅",
+    kind: "furniture",
+    rows: [
+      "00111111100",
+      "001ccccc100",
+      "001c111c100",
+      "001ccccc100",
+      "001c111c100",
+      "001ccccc100",
+      "01111111110",
+      "01ccccccc10",
+      "01111111110",
+      "00100000100",
+      "00100000100",
+      "00100000100",
+      "00100000100",
+    ],
+  },
+  {
+    key: "table",
+    name: "小桌",
+    kind: "furniture",
+    rows: [
+      "00000300000",
+      "00003330000",
+      "00000900000",
+      "00001810000",
+      "00001810000",
+      "11111111111",
+      "1ccccccccc1",
+      "11111111111",
+      "01100000110",
+      "01100000110",
+      "01100000110",
+      "01100000110",
+    ],
+  },
+  {
+    key: "lamp",
+    name: "落地灯",
+    kind: "furniture",
+    rows: [
+      "00011111000",
+      "0001ddd1000",
+      "001ddddd100",
+      "01ddddddd10",
+      "11111111111",
+      "00000100000",
+      "00000100000",
+      "00000100000",
+      "00000100000",
+      "00000100000",
+      "00000100000",
+      "00000100000",
+      "00011111000",
+    ],
+  },
+  {
+    key: "bookshelf",
+    name: "书架",
+    kind: "furniture",
+    rows: [
+      "11111111111",
+      "1c3380745c1",
+      "1c3380745c1",
+      "1c3382745c1",
+      "1ccccccccc1",
+      "1c8550d74c1",
+      "1c8550d74c1",
+      "1c8552d74c1",
+      "1ccccccccc1",
+      "1c47038f5c1",
+      "1c47038f5c1",
+      "1c47e38f5c1",
+      "1ccccccccc1",
+      "11111111111",
+      "01000000010",
+    ],
+  },
+  {
+    key: "armchair",
+    name: "沙发",
+    kind: "furniture",
+    rows: [
+      "00333333300",
+      "03333333330",
+      "03323333330",
+      "03233333330",
+      "03333333330",
+      "33333333333",
+      "3f22222223f",
+      "3f33333333f",
+      "3fffffffff3",
+      "0c0000000c0",
+    ],
+  },
 ];
 
 function normalize(rows: string[]): string {
@@ -175,7 +335,7 @@ function normalize(rows: string[]): string {
   return padded.join("");
 }
 
-export const TEMPLATES = RAW.map((t) => ({ key: t.key, name: t.name, art: normalize(t.rows) }));
+export const TEMPLATES = RAW.map((t) => ({ key: t.key, name: t.name, kind: t.kind ?? "flower", art: normalize(t.rows) }));
 
 export function templateArt(key: string): string {
   return (TEMPLATES.find((t) => t.key === key) ?? TEMPLATES[0]).art;

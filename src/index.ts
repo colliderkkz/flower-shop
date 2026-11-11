@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ART_LEN, TEMPLATES, templateArt } from "./templates";
+import { ART_LEN, KINDS, TEMPLATES, templateArt, type Kind } from "./templates";
 
 export interface Env {
   FLOWER_SHOP: DurableObjectNamespace<FlowerShopDO>;
@@ -9,6 +9,8 @@ export interface Env {
   X_CLIENT_SECRET?: string;
   // which shop (Durable Object) to serve; change it to open a fresh, empty shop
   SHOP_ID?: string;
+  // X handles (comma separated) that may change the shop's settings
+  OWNER_X?: string;
 }
 
 interface XUser {
@@ -22,6 +24,7 @@ type Status = "seed" | "sprout" | "bloom";
 
 interface Plant {
   id: number;
+  kind: Kind;
   x: number;
   y: number;
   art: string;
@@ -52,6 +55,7 @@ interface Peer {
   handle?: string;
   avatar?: string;
   xname?: string;
+  isOwner?: boolean;
   name: string;
   look: number[];
   sprite?: string;
@@ -76,19 +80,21 @@ const POT_W = 12;
 const POT_H = 29;
 const MAX_PLANTS = 80;
 
-function spotAllowed(x: number, y: number): boolean {
+// flowers go on floors, sills and wall shelves; furniture stands on floors; jellyfish float in the air
+function spotAllowed(x: number, y: number, kind: Kind = "flower"): boolean {
   if (x < WALL.x0 || x > WALL.x1 || y > FLOOR_Y) return false;
   const k = Math.floor((FLOOR_Y - y) / STORY_H);
   if (k < 0 || k >= MAX_STORIES) return false;
   const fy = FLOOR_Y - k * STORY_H;
-  const d = fy - y; // height of pot bottom above story k's floor
+  const d = fy - y; // height of the item's bottom above story k's floor
   const onFloor = d === 0 && (k === 0 || x < 112 || x > 134);
   const onSill = k >= 1 && d === 36 && x >= 47 && x <= 80;
   const onWall = d >= 7 && d <= 44;
-  if (!onFloor && !onSill && !onWall) return false;
+  if (kind === "furniture" ? !onFloor : kind === "jelly" ? !onWall : !onFloor && !onSill && !onWall) return false;
 
   // staircase column between floors
   if (x + 6 > 115 && x - 6 < 131) return false;
+  if (kind === "jelly") return true;
 
   const top = y - 22;
   const bottom = onFloor || onSill ? y : y + 7;
@@ -144,6 +150,35 @@ function cleanSprite(input: unknown): string {
   return filled >= 8 ? input : "";
 }
 
+// ---------- what visitors may add (set by the shop owner) ----------
+interface KindRule {
+  on: boolean; // visitors may add this kind at all
+  draw: boolean; // visitors may draw their own instead of picking a preset
+  only: string[] | null; // allowed presets; null = every preset
+}
+type ShopConfig = Record<Kind, KindRule>;
+
+function cleanConfig(input: unknown): ShopConfig {
+  const src = (input && typeof input === "object" ? input : {}) as Record<string, Partial<KindRule>>;
+  const out = {} as ShopConfig;
+  for (const kind of KINDS) {
+    const r = src[kind] && typeof src[kind] === "object" ? src[kind] : {};
+    const keys = TEMPLATES.filter((t) => t.kind === kind).map((t) => t.key);
+    out[kind] = {
+      on: r.on !== false,
+      draw: r.draw !== false,
+      only: Array.isArray(r.only) ? keys.filter((k) => (r.only as unknown[]).includes(k)) : null,
+    };
+  }
+  return out;
+}
+
+function isOwnerHandle(env: Env, handle: string | undefined): boolean {
+  if (!handle) return false;
+  const owners = (env.OWNER_X || "").split(/[\s,]+/).map((h) => h.replace(/^@/, "").toLowerCase()).filter(Boolean);
+  return owners.includes(handle.toLowerCase());
+}
+
 function validArt(input: unknown): string | null {
   if (typeof input !== "string" || input.length !== ART_LEN || !ART_RE.test(input)) return null;
   let filled = 0;
@@ -196,6 +231,7 @@ export class FlowerShopDO extends DurableObject<Env> {
         at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, val INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, val TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS profiles (
         owner TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -213,6 +249,11 @@ export class FlowerShopDO extends DurableObject<Env> {
       } catch {
         // column already there
       }
+    }
+    try {
+      this.ctx.storage.sql.exec("ALTER TABLE plants ADD COLUMN kind TEXT NOT NULL DEFAULT 'flower'");
+    } catch {
+      // column already there
     }
 
     // the shop starts almost empty: three pots, the rest is for visitors
@@ -257,6 +298,7 @@ export class FlowerShopDO extends DurableObject<Env> {
       .toArray()
       .map((r) => ({
         id: r.id as number,
+        kind: ((r.kind as string) || "flower") as Kind,
         x: r.x as number,
         y: r.y as number,
         art: r.art as string,
@@ -274,6 +316,15 @@ export class FlowerShopDO extends DurableObject<Env> {
       }));
   }
 
+  private readConfig(): ShopConfig {
+    const row = this.sql<{ val: string }>("SELECT val FROM settings WHERE key = 'config'").toArray()[0];
+    try {
+      return cleanConfig(row ? JSON.parse(row.val) : {});
+    } catch {
+      return cleanConfig({});
+    }
+  }
+
   private readState() {
     const ledger = this.sql<Record<string, SqlStorageValue>>(
       "SELECT kind, actor, target, at FROM ledger ORDER BY id DESC LIMIT 14"
@@ -289,6 +340,7 @@ export class FlowerShopDO extends DurableObject<Env> {
         claimed: meta.get("total_claimed") ?? 0,
         online: this.ctx.getWebSockets().length,
       },
+      config: this.readConfig(),
       serverTime: Date.now(),
     };
   }
@@ -337,10 +389,10 @@ export class FlowerShopDO extends DurableObject<Env> {
 
   // ---------- placement ----------
 
-  private resolveSpot(xIn: unknown, yIn: unknown, ignoreId = -1): { x: number; y: number } | null {
+  private resolveSpot(xIn: unknown, yIn: unknown, kind: Kind, ignoreId = -1): { x: number; y: number } | null {
     const x = Number(xIn);
     const y = Number(yIn);
-    if (!Number.isInteger(x) || !Number.isInteger(y) || !spotAllowed(x, y)) return null;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !spotAllowed(x, y, kind)) return null;
     const clash = this.sql<{ cnt: number }>(
       "SELECT COUNT(*) AS cnt FROM plants WHERE ABS(x - ?) < ? AND ABS(y - ?) < ? AND id != ?",
       x, POT_W, y, POT_H, ignoreId
@@ -365,11 +417,18 @@ export class FlowerShopDO extends DurableObject<Env> {
 
     if (data.type === "plant") {
       if (now - peer.lastPlantAt < 4000) return this.fail(ws, "slow");
+      const kind = (KINDS as readonly string[]).includes(data.kind as string) ? (data.kind as Kind) : "flower";
+      const rule = this.readConfig()[kind];
+      if (!rule.on) return this.fail(ws, "off");
       const art = validArt(data.art);
-      const spot = this.resolveSpot(data.x, data.y);
       if (!art) return this.fail(ws, "art");
+      // without drawing, only the owner's allowed presets
+      if (!rule.draw && !TEMPLATES.some((t) => t.kind === kind && t.art === art && (!rule.only || rule.only.includes(t.key)))) {
+        return this.fail(ws, "art");
+      }
+      const spot = this.resolveSpot(data.x, data.y, kind);
       if (!spot) return this.fail(ws, "spot");
-      const pot = Number.isInteger(Number(data.pot)) ? Math.min(3, Math.max(0, Number(data.pot))) : 0;
+      const pot = kind === "flower" && Number.isInteger(Number(data.pot)) ? Math.min(3, Math.max(0, Number(data.pot))) : 0;
       const note = cleanText(data.note, "", 24);
 
       const count = this.sql<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM plants").one().cnt;
@@ -384,16 +443,18 @@ export class FlowerShopDO extends DurableObject<Env> {
       }
 
       const newId = this.sql<{ id: number }>(
-        `INSERT INTO plants (x, y, art, pot, status, planted_by, note, owner, planted_at, stage_at, water, x_handle, x_avatar)
-         VALUES (?, ?, ?, ?, 'seed', ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
-        spot.x, spot.y, art, pot, peer.name, note, peer.owner, now, now, peer.handle ?? "", peer.avatar ?? ""
+        `INSERT INTO plants (kind, x, y, art, pot, status, planted_by, note, owner, planted_at, stage_at, water, x_handle, x_avatar)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
+        kind, spot.x, spot.y, art, pot, kind === "flower" ? "seed" : "bloom", peer.name, note, peer.owner, now, now,
+        peer.handle ?? "", peer.avatar ?? ""
       ).one().id;
-      this.sql("UPDATE meta SET val = val + 1 WHERE key = 'total_seeds'");
-      this.addLedger("plant", peer.name, "");
+      if (kind === "flower") this.sql("UPDATE meta SET val = val + 1 WHERE key = 'total_seeds'");
+      this.addLedger("plant", peer.name, kind === "flower" ? "" : kind);
       peer.lastPlantAt = now;
       event = { kind: "plant", actor: peer.sid, id: newId };
     } else if (data.type === "water") {
       if (!plant) return this.fail(ws, "gone");
+      if (plant.kind !== "flower") return this.fail(ws, "kind");
       const next: Status = plant.status === "seed" ? "sprout" : "bloom";
       this.sql(
         "UPDATE plants SET status = ?, stage_at = ?, water = water + 1 WHERE id = ?",
@@ -403,6 +464,7 @@ export class FlowerShopDO extends DurableObject<Env> {
       event = { kind: "water", actor: peer.sid, id: plant.id };
     } else if (data.type === "claim") {
       if (!plant) return this.fail(ws, "gone");
+      if (plant.kind !== "flower") return this.fail(ws, "kind");
       if (plant.status !== "bloom") return this.fail(ws, "notyet");
       // a flower can be claimed once; it stays in the shop and becomes the claimer's to move
       if (plant.claimedBy || !peer.owner || plant.owner === peer.owner) return this.fail(ws, "taken");
@@ -414,7 +476,7 @@ export class FlowerShopDO extends DurableObject<Env> {
     } else if (data.type === "relocate") {
       if (!plant) return this.fail(ws, "gone");
       if (!peer.owner || plant.owner !== peer.owner) return this.fail(ws, "owner");
-      const spot = this.resolveSpot(data.x, data.y, plant.id);
+      const spot = this.resolveSpot(data.x, data.y, plant.kind, plant.id);
       if (!spot) return this.fail(ws, "spot");
       this.sql("UPDATE plants SET x = ?, y = ? WHERE id = ?", spot.x, spot.y, plant.id);
       event = { kind: "relocate", actor: peer.sid, id: plant.id };
@@ -466,7 +528,7 @@ export class FlowerShopDO extends DurableObject<Env> {
       try {
         const h = request.headers.get("X-Shop-User");
         const u = h ? (JSON.parse(decodeURIComponent(h)) as XUser) : null;
-        if (u) Object.assign(peer, { xid: u.id, handle: u.handle, avatar: u.avatar, xname: u.name });
+        if (u) Object.assign(peer, { xid: u.id, handle: u.handle, avatar: u.avatar, xname: u.name, isOwner: isOwnerHandle(this.env, u.handle) });
       } catch {
         // treat as a guest
       }
@@ -560,7 +622,7 @@ export class FlowerShopDO extends DurableObject<Env> {
         ws.send(
           JSON.stringify({
             type: "welcome",
-            you: { ...publicPeer(peer), owner: peer.owner, synced },
+            you: { ...publicPeer(peer), owner: peer.owner, synced, isOwner: !!peer.isOwner },
             peers,
             state: this.readState(),
           })
@@ -644,6 +706,13 @@ export class FlowerShopDO extends DurableObject<Env> {
       case "relocate":
         await this.handleAction(ws, peer, data);
         return;
+      case "config": {
+        if (!peer.isOwner) return this.fail(ws, "owner");
+        const config = cleanConfig(data.config);
+        this.sql("INSERT OR REPLACE INTO settings (key, val) VALUES ('config', ?)", JSON.stringify(config));
+        this.broadcast({ type: "state", state: this.readState() });
+        return;
+      }
       case "ping":
         if (this.advanceGrowth()) {
           await this.scheduleGrowth();

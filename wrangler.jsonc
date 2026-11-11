@@ -5,7 +5,11 @@
   "compatibility_date": "2025-03-01",
   // to serve the shop on your own domain, add:
   //   "routes": [{ "pattern": "flowers.example.com", "custom_domain": true }],
-  "vars": { "SHOP_ID": "flower-shop" },
+  "vars": {
+    "SHOP_ID": "flower-shop",
+    // X handles (comma separated) that get the settings button for what visitors may add
+    "OWNER_X": ""
+  },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS"

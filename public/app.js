@@ -23,7 +23,8 @@
   const POT_W = 12;
   const POT_H = 29;
 
-  function spotAllowed(x, y) {
+  // flowers go on floors, sills and wall shelves; furniture stands on floors; jellyfish float in the air
+  function spotAllowed(x, y, kind = "flower") {
     if (x < WALL.x0 || x > WALL.x1 || y > FLOOR_Y) return false;
     const k = Math.floor((FLOOR_Y - y) / STORY_H);
     if (k < 0 || k > topStory || k >= MAX_STORIES) return false;
@@ -33,9 +34,10 @@
     const onFloor = d === 0 && (k === 0 || x < 112 || x > 134);
     const onSill = k >= 1 && d === 36 && x >= 47 && x <= 80;
     const onWall = d >= 7 && d <= 44;
-    if (!onFloor && !onSill && !onWall) return false;
+    if (kind === "furniture" ? !onFloor : kind === "jelly" ? !onWall : !onFloor && !onSill && !onWall) return false;
 
     if (x + 6 > 115 && x - 6 < 131) return false;
+    if (kind === "jelly") return true;
 
     const top = y - 22;
     const bottom = onFloor || onSill ? y : y + 7;
@@ -271,12 +273,36 @@
     drawPot(ctx, x, y, p.pot);
   }
 
-  function miniCanvas(art, pot, status = "bloom") {
+  function drawArtRows(ctx, art, left, top, offOf) {
+    for (let r = 0; r < ART_H; r++) {
+      const off = offOf(r);
+      for (let c = 0; c < ART_W; c++) {
+        const ch = art.charCodeAt(r * ART_W + c);
+        if (ch === 48) continue;
+        const idx = ch <= 57 ? ch - 48 : ch - 87;
+        R(ctx, left + c + off, top + r, 1, 1, PAL[idx]);
+      }
+    }
+  }
+
+  // anything a visitor added: flowers grow in pots, furniture stands on the floor,
+  // jellyfish bob in the air and wave their tentacles
+  function drawItem(ctx, p, y, now, ghost) {
+    const kind = p.kind || "flower";
+    if (kind === "flower") return drawPlant(ctx, p, y, now, ghost);
+    if (kind === "furniture") return drawArtRows(ctx, p.art, p.x - 5, y - ART_H, () => 0);
+    const t = now + (p.id || 0) * 777;
+    const bob = ghost ? 0 : Math.round(Math.sin(t / 700) * 1.5);
+    const ph = ghost ? 0 : Math.floor(t / 300) % 2;
+    drawArtRows(ctx, p.art, p.x - 5, y - 4 - ART_H + bob, (r) => (r >= ART_H - 5 ? (r + ph) % 2 : 0));
+  }
+
+  function miniCanvas(art, pot, status = "bloom", kind = "flower") {
     const c = document.createElement("canvas");
     c.width = ART_W;
     c.height = ART_H + 7;
     const ctx = c.getContext("2d");
-    drawPlant(ctx, { x: 5, id: 0, art, pot, status }, ART_H + 7, 0, true);
+    drawItem(ctx, { x: 5, id: 0, art, pot, status, kind }, ART_H + 7, 0, true);
     return c;
   }
 
@@ -897,7 +923,7 @@
   }
 
   // ---------- placement ----------
-  function snap(lx, ly, ignoreId) {
+  function snap(lx, ly, ignoreId, kind = "flower") {
     const roofY = 31 - yOff;
     if (lx < WALL.x0 - 12 || lx > WALL.x1 + 12 || ly < roofY - 12 || ly > FLOOR_Y + 12) return null;
     let x = Math.round(Math.min(WALL.x1, Math.max(WALL.x0, lx)));
@@ -905,7 +931,11 @@
     const k = Math.max(0, Math.min(topStory, Math.floor((FLOOR_Y + 6 - y) / STORY_H)));
     const fy = FLOOR_Y - k * STORY_H;
     const sillY = fy - 36;
-    if (Math.abs(y - fy) <= 7) {
+    if (kind === "furniture") {
+      y = fy;
+    } else if (kind === "jelly") {
+      y = Math.min(fy - 7, Math.max(fy - 44, y));
+    } else if (Math.abs(y - fy) <= 7) {
       y = fy;
     } else if (k >= 1 && Math.abs(y - sillY) <= 5 && x >= 41 && x <= 86) {
       y = sillY;
@@ -914,14 +944,14 @@
       let bestD = 5;
       let bestY = null;
       for (const p of shop.plants) {
-        if (p.id === ignoreId || storyOf(p.y) !== k || p.y === fy || Math.abs(p.x - x) > 40) continue;
+        if (p.id === ignoreId || (p.kind || "flower") !== "flower" || storyOf(p.y) !== k || p.y === fy || Math.abs(p.x - x) > 40) continue;
         const d = Math.abs(p.y - y);
         if (d < bestD) { bestD = d; bestY = p.y; }
       }
       if (bestY !== null) y = bestY;
       y = Math.min(fy - 7, Math.max(fy - 44, y));
     }
-    const ok = spotAllowed(x, y) &&
+    const ok = spotAllowed(x, y, kind) &&
       !shop.plants.some((p) => p.id !== ignoreId && Math.abs(p.x - x) < POT_W && Math.abs(p.y - y) < POT_H);
     return { x, y, ok };
   }
@@ -948,8 +978,9 @@
     if (!mode || !mode.ghost) return;
     const gh = mode.ghost;
     g.globalAlpha = 0.55 + 0.2 * Math.sin(now / 200);
-    shelfUnder(gh.x, gh.y);
-    drawPlant(g, { x: gh.x, id: 0, art: mode.art, pot: mode.pot, status: mode.kind === "move" ? mode.status : "bloom" }, gh.y, now, true);
+    const kind = mode.itemKind || "flower";
+    if (kind === "flower") shelfUnder(gh.x, gh.y);
+    drawItem(g, { x: gh.x, id: 0, kind, art: mode.art, pot: mode.pot, status: mode.kind === "move" ? mode.status : "bloom" }, gh.y, now, true);
     if (mode.kind === "plant") drawBadge(gh.x, gh.y, xUser && xUser.avatar);
     else drawBadge(gh.x, gh.y, (shop.plants.find((p) => p.id === mode.id) || {}).avatar);
     g.globalAlpha = 1;
@@ -992,7 +1023,7 @@
     const st = standBy(gh);
     walkTo(st.x, () => {
       if (m.kind === "plant") {
-        send({ type: "plant", art: m.art, pot: m.pot, note: m.note, x: gh.x, y: gh.y });
+        send({ type: "plant", kind: m.itemKind || "flower", art: m.art, pot: m.pot, note: m.note, x: gh.x, y: gh.y });
       } else {
         send({ type: "relocate", id: m.id, x: gh.x, y: gh.y });
       }
@@ -1083,6 +1114,7 @@
     closeEmotes();
     popFor = { kind: "plant", id: p.id };
     const mine = me && me.owner && p.owner === me.owner;
+    const flower = (p.kind || "flower") === "flower";
     pop.innerHTML = `
       <div class="pop-head">
         <div class="pop-art-slot"></div>
@@ -1098,12 +1130,12 @@
         </div>
         <button class="x-btn" data-a="close" aria-label="关闭">×</button>
       </div>
-      <div class="row">
-        <button class="cta ${p.status === "bloom" ? "light" : ""}" data-a="water">${ico("drop")} 浇水</button>
-        ${p.status === "bloom" && !mine && !p.claimedBy ? `<button class="cta grow" data-a="claim">${ico("flower")} 认领</button>` : ""}
-        ${mine ? `<button class="cta light icon" data-a="move" aria-label="挪位置">↔</button>` : ""}
-      </div>`;
-    const art = miniCanvas(p.art, p.pot, p.status);
+      ${flower || mine ? `<div class="row">
+        ${flower ? `<button class="cta ${p.status === "bloom" ? "light" : ""}" data-a="water">${ico("drop")} 浇水</button>` : ""}
+        ${flower && p.status === "bloom" && !mine && !p.claimedBy ? `<button class="cta grow" data-a="claim">${ico("flower")} 认领</button>` : ""}
+        ${mine ? `<button class="cta light ${flower ? "icon" : ""}" data-a="move" aria-label="挪位置">↔</button>` : ""}
+      </div>` : ""}`;
+    const art = miniCanvas(p.art, p.pot, p.status, p.kind);
     art.className = "pop-art";
     pop.querySelector(".pop-art-slot").replaceWith(art);
     pop.onclick = (e) => {
@@ -1116,7 +1148,7 @@
       const st = standBy(cur);
       if (a === "water") walkTo(st.x, () => send({ type: "water", id: cur.id }), cur.x, st.y);
       else if (a === "claim") walkTo(st.x, () => send({ type: "claim", id: cur.id }), cur.x, st.y);
-      else if (a === "move") startPlacing({ kind: "move", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status });
+      else if (a === "move") startPlacing({ kind: "move", itemKind: cur.kind || "flower", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status });
     };
     const c = toClient(p.x, p.y - 24);
     placePanel(pop, c.x, c.y);
@@ -1125,6 +1157,8 @@
   function ledgerLine(e) {
     const a = `<b>${esc(e.actor)}</b>`;
     const t = `<b>${esc(e.target || "路人")}</b>`;
+    if (e.kind === "plant" && e.target === "jelly") return `${ico("seed")} ${a} 放了一只水母`;
+    if (e.kind === "plant" && e.target === "furniture") return `${ico("seed")} ${a} 搬来一件家具`;
     if (e.kind === "plant") return `${ico("seed")} ${a} 种下一盆花`;
     if (e.kind === "water") return e.actor === e.target ? `${ico("drop")} ${a} 给自己的花浇了水` : `${ico("drop")} ${a} 给 ${t} 的花浇了水`;
     return `${ico("flower")} ${a} 认领了 ${t} 的花`;
@@ -1208,23 +1242,51 @@
     a.bubbleUntil = performance.now() + 3500;
   }
 
-  // ---------- flower editor ----------
-  const ed = { art: null, color: 3, pot: 0, drawing: false, erase: false };
+  // ---------- what visitors may add (the owner decides) ----------
+  const KINDS = ["flower", "jelly", "furniture"];
+  const KIND_NAMES = { flower: "花", jelly: "水母", furniture: "家具" };
+
+  function ruleOf(kind) {
+    const r = shop.config && shop.config[kind];
+    return r || { on: true, draw: true, only: null };
+  }
+  function presetsOf(kind) {
+    const r = ruleOf(kind);
+    return templates.filter((t) => (t.kind || "flower") === kind && (!r.only || r.only.includes(t.key)));
+  }
+  function addableKinds() {
+    return KINDS.filter((k) => ruleOf(k).on && (ruleOf(k).draw || presetsOf(k).length));
+  }
+
+  // ---------- add-something editor ----------
+  const ed = { kind: store.get("fs_kind", "flower"), art: null, color: 3, pot: 0, drawing: false, erase: false, preset: null };
 
   function openEditor() {
     closePop();
     closeEmotes();
     if (mode) stopPlacing();
-    const start = typeof lastArt === "string" && lastArt.length === ART_LEN ? lastArt
-      : (templates[rand(templates.length)] || { art: "0".repeat(ART_LEN) }).art;
+    const kinds = addableKinds();
+    if (!kinds.length) return;
+    if (!kinds.includes(ed.kind)) ed.kind = kinds[0];
+    const kind = ed.kind;
+    const draw = ruleOf(kind).draw;
+    const presets = presetsOf(kind);
+    const artKey = kind === "flower" ? "fs_art" : "fs_art_" + kind;
+    const last = store.get(artKey, null);
+    const lastOk = typeof last === "string" && last.length === ART_LEN && (draw || presets.some((t) => t.art === last));
+    const start = lastOk ? last : (presets[rand(presets.length)] || { art: "0".repeat(ART_LEN) }).art;
     ed.art = start.split("");
+    ed.preset = (presets.find((t) => t.art === start) || {}).key || null;
+    const rows = kind === "flower" ? ART_H + 7 : ART_H;
     editor.innerHTML = `
+      ${kinds.length > 1 ? `<div class="ed-kinds">${kinds.map((k) =>
+        `<button class="tog ${k === kind ? "on" : ""}" data-k="${k}">${KIND_NAMES[k]}</button>`).join("")}</div>` : ""}
       <div class="ed-tpl" id="ed-tpl"></div>
       <div class="ed-main">
-        <canvas id="ed-grid" width="176" height="352"></canvas>
+        <canvas id="ed-grid" class="${draw ? "" : "fixed"}" width="176" height="${rows * 16}"></canvas>
         <div class="ed-side">
-          <div class="ed-pal" id="ed-pal"></div>
-          <div class="ed-pots" id="ed-pots"></div>
+          ${draw ? `<div class="ed-pal" id="ed-pal"></div>` : ""}
+          ${kind === "flower" ? `<div class="ed-pots" id="ed-pots"></div>` : ""}
           <div class="ed-fields">
             <input class="inp" id="ed-name" maxlength="12" placeholder="署名" value="${esc(myName)}" />
             <input class="inp" id="ed-note" maxlength="24" placeholder="字条" />
@@ -1236,18 +1298,28 @@
         <button class="cta grow" id="ed-place">放进花铺</button>
       </div>`;
 
+    editor.querySelectorAll("[data-k]").forEach((b) => {
+      b.onclick = () => { ed.kind = b.dataset.k; store.set("fs_kind", ed.kind); openEditor(); };
+    });
+
     const tpl = editor.querySelector("#ed-tpl");
-    const blank = { key: "blank", art: "0".repeat(ART_LEN) };
-    for (const t of [...templates, blank]) {
+    const blank = { key: "", art: "0".repeat(ART_LEN) };
+    for (const t of draw ? [...presets, blank] : presets) {
       const b = document.createElement("button");
       b.title = t.name || "";
-      b.appendChild(miniCanvas(t.art, ed.pot));
-      b.onclick = () => { ed.art = t.art.split(""); renderGrid(); };
+      if (!draw && t.key === ed.preset) b.classList.add("sel");
+      b.appendChild(miniCanvas(t.art, ed.pot, "bloom", kind));
+      b.onclick = () => {
+        ed.art = t.art.split("");
+        ed.preset = t.key || null;
+        tpl.querySelectorAll("button").forEach((x) => x.classList.toggle("sel", !draw && x === b));
+        renderGrid();
+      };
       tpl.appendChild(b);
     }
 
     const pal = editor.querySelector("#ed-pal");
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; pal && i < 16; i++) {
       const b = document.createElement("button");
       if (i === 0) b.className = "erase";
       else b.style.background = PAL[i];
@@ -1262,7 +1334,7 @@
     }
 
     const pots = editor.querySelector("#ed-pots");
-    POTS.forEach((_, i) => {
+    if (pots) POTS.forEach((_, i) => {
       const b = document.createElement("button");
       const c = document.createElement("canvas");
       c.width = 11;
@@ -1284,7 +1356,7 @@
     const paint = (e) => {
       const r = grid.getBoundingClientRect();
       const c = Math.floor(((e.clientX - r.left) / r.width) * ART_W);
-      const row = Math.floor(((e.clientY - r.top) / r.height) * (ART_H + 7));
+      const row = Math.floor(((e.clientY - r.top) / r.height) * rows);
       if (c < 0 || c >= ART_W || row < 0 || row >= ART_H) return;
       const v = (ed.erase ? 0 : ed.color).toString(16);
       if (ed.art[row * ART_W + c] !== v) {
@@ -1292,14 +1364,16 @@
         renderGrid();
       }
     };
-    grid.addEventListener("pointerdown", (e) => {
-      ed.drawing = true;
-      ed.erase = e.button === 2;
-      grid.setPointerCapture(e.pointerId);
-      paint(e);
-    });
-    grid.addEventListener("pointermove", (e) => { if (ed.drawing) paint(e); });
-    grid.addEventListener("pointerup", () => { ed.drawing = false; });
+    if (draw) {
+      grid.addEventListener("pointerdown", (e) => {
+        ed.drawing = true;
+        ed.erase = e.button === 2;
+        grid.setPointerCapture(e.pointerId);
+        paint(e);
+      });
+      grid.addEventListener("pointermove", (e) => { if (ed.drawing) paint(e); });
+      grid.addEventListener("pointerup", () => { ed.drawing = false; });
+    }
     grid.addEventListener("contextmenu", (e) => e.preventDefault());
 
     editor.querySelector("#ed-cancel").onclick = closeEditor;
@@ -1315,25 +1389,101 @@
       const name = editor.querySelector("#ed-name").value.trim();
       const note = editor.querySelector("#ed-note").value.trim();
       setName(name);
-      lastArt = art;
-      store.set("fs_art", art);
+      if (kind === "flower") lastArt = art;
+      store.set(artKey, art);
       closeEditor();
-      startPlacing({ kind: "plant", art, pot: ed.pot, note });
+      startPlacing({ kind: "plant", itemKind: kind, art, pot: kind === "flower" ? ed.pot : 0, note });
     };
 
     // the drawing grid shrinks on small screens, one whole pixel per cell at a time
     const z = uiZoom(editor);
-    const cell = Math.max(6, Math.min(16, Math.floor((window.innerHeight / z - 130) / (ART_H + 7)),
+    const cell = Math.max(6, Math.min(16, Math.floor((window.innerHeight / z - 170) / rows),
       Math.floor((window.innerWidth / z - 160) / ART_W)));
     grid.style.width = ART_W * cell + "px";
-    grid.style.height = (ART_H + 7) * cell + "px";
+    grid.style.height = rows * cell + "px";
 
     editor.classList.add("open");
+    editor.dataset.for = "add";
     editor.style.maxWidth = Math.floor((window.innerWidth - 20) / z) + "px";
     editor.style.maxHeight = Math.floor((window.innerHeight - 20) / z) + "px";
     editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth * z) / 2)) + "px";
     editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight * z) / 2)) + "px";
     renderGrid();
+  }
+
+  // ---------- shop owner: choose what visitors may add ----------
+  function openOwnerPanel() {
+    closePop();
+    closeEmotes();
+    if (mode) stopPlacing();
+    const cfg = {};
+    for (const k of KINDS) {
+      const r = ruleOf(k);
+      const keys = templates.filter((t) => (t.kind || "flower") === k).map((t) => t.key);
+      cfg[k] = { on: r.on, draw: r.draw, only: new Set(r.only || keys), keys };
+    }
+    editor.innerHTML = `
+      ${KINDS.map((k) => `
+        <div class="own-kind" data-kind="${k}">
+          <div class="ed-kinds">
+            <button class="tog" data-t="on">${KIND_NAMES[k]}</button>
+            <button class="tog" data-t="draw">自己画</button>
+          </div>
+          <div class="ed-tpl"></div>
+        </div>`).join("")}
+      <div class="row">
+        <button class="cta light" id="own-cancel" aria-label="关闭">×</button>
+        <button class="cta grow" id="own-save">保存</button>
+      </div>`;
+    const sync = () => {
+      for (const el of editor.querySelectorAll(".own-kind")) {
+        const c = cfg[el.dataset.kind];
+        el.querySelector("[data-t=on]").classList.toggle("on", c.on);
+        el.querySelector("[data-t=draw]").classList.toggle("on", c.draw);
+        el.querySelector("[data-t=draw]").disabled = !c.on;
+        el.querySelectorAll(".ed-tpl button").forEach((b) => {
+          b.classList.toggle("off", !c.only.has(b.dataset.key));
+          b.disabled = !c.on;
+        });
+        el.classList.toggle("dim", !c.on);
+      }
+    };
+    for (const el of editor.querySelectorAll(".own-kind")) {
+      const k = el.dataset.kind;
+      const c = cfg[k];
+      el.querySelector("[data-t=on]").onclick = () => { c.on = !c.on; sync(); };
+      el.querySelector("[data-t=draw]").onclick = () => { c.draw = !c.draw; sync(); };
+      const tpl = el.querySelector(".ed-tpl");
+      for (const t of templates.filter((t) => (t.kind || "flower") === k)) {
+        const b = document.createElement("button");
+        b.title = t.name || "";
+        b.dataset.key = t.key;
+        b.setAttribute("aria-label", t.name || t.key);
+        b.appendChild(miniCanvas(t.art, 0, "bloom", k));
+        b.onclick = () => { c.only.has(t.key) ? c.only.delete(t.key) : c.only.add(t.key); sync(); };
+        tpl.appendChild(b);
+      }
+    }
+    sync();
+    editor.querySelector("#own-cancel").onclick = closeEditor;
+    editor.querySelector("#own-save").onclick = () => {
+      const out = {};
+      for (const k of KINDS) {
+        const c = cfg[k];
+        // everything ticked means every preset, including ones added later
+        out[k] = { on: c.on, draw: c.draw, only: c.keys.every((key) => c.only.has(key)) ? null : [...c.only] };
+      }
+      send({ type: "config", config: out });
+      tone([523, 784], 0.05);
+      closeEditor();
+    };
+    const z = uiZoom(editor);
+    editor.classList.add("open");
+    editor.dataset.for = "owner";
+    editor.style.maxWidth = Math.floor((window.innerWidth - 20) / z) + "px";
+    editor.style.maxHeight = Math.floor((window.innerHeight - 20) / z) + "px";
+    editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth * z) / 2)) + "px";
+    editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight * z) / 2)) + "px";
   }
 
   // ---------- character editor ----------
@@ -1489,8 +1639,15 @@
       }
     }
     const art = ed.art.join("");
-    const mini = miniCanvas(art, ed.pot);
-    ctx.drawImage(mini, 0, 0, ART_W * cell, (ART_H + 7) * cell);
+    if (ed.kind === "flower") {
+      ctx.drawImage(miniCanvas(art, ed.pot), 0, 0, ART_W * cell, (ART_H + 7) * cell);
+    } else {
+      const c = document.createElement("canvas");
+      c.width = ART_W;
+      c.height = ART_H;
+      drawArtRows(c.getContext("2d"), art, 0, 0, () => 0);
+      ctx.drawImage(c, 0, 0, ART_W * cell, ART_H * cell);
+    }
     ctx.fillStyle = "rgba(38,34,30,0.08)";
     for (let c = 1; c < ART_W; c++) ctx.fillRect(c * cell, 0, 1, ART_H * cell);
     for (let r = 1; r <= ART_H; r++) ctx.fillRect(0, r * cell, ART_W * cell, 1);
@@ -1498,6 +1655,7 @@
 
   function closeEditor() {
     editor.classList.remove("open");
+    delete editor.dataset.for;
     editor.innerHTML = "";
     ed.drawing = false;
   }
@@ -1593,7 +1751,7 @@
   // every few seconds pick somewhere new: usually a blooming flower, sometimes anywhere on screen
   function flyTarget(f, leg, view) {
     const r = hash(f.seed * 100 + leg);
-    const blooms = shop.plants.filter((p) => p.status === "bloom");
+    const blooms = shop.plants.filter((p) => p.status === "bloom" && (p.kind || "flower") === "flower");
     if (leg > 0 && blooms.length && r < 0.6) {
       const p = blooms[Math.floor(hash(f.seed * 37 + leg * 1.7) * blooms.length)];
       return { x: p.x + (r - 0.3) * 10, y: p.y - 26 };
@@ -1705,7 +1863,12 @@
 
   function applyState(s) {
     if (!s || !Array.isArray(s.plants)) return;
+    const cfgBefore = JSON.stringify(shop.config || null);
     shop = s;
+    if (JSON.stringify(shop.config || null) !== cfgBefore) {
+      $("#b-plant").hidden = !addableKinds().length;
+      if (editor.dataset.for === "add") { if (addableKinds().length) openEditor(); else closeEditor(); }
+    }
     if (mode && mode.kind === "move" && !shop.plants.some((p) => p.id === mode.id)) stopPlacing();
     if (popFor && popFor.kind === "plant") {
       const p = shop.plants.find((q) => q.id === popFor.id);
@@ -1751,7 +1914,7 @@
         const cur = shop.plants.find((q) => q.id === ev.id);
         if (cur && actor) {
           actor.carryUntil = Infinity;
-          startPlacing({ kind: "move", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status, carry: true });
+          startPlacing({ kind: "move", itemKind: "flower", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status, carry: true });
         }
         tone([523, 659, 784, 1046], 0.07);
         sill.unshift({ art: ev.plant.art, pot: ev.plant.pot, plantedBy: ev.plant.plantedBy, note: ev.plant.note });
@@ -1788,7 +1951,8 @@
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === "welcome") {
-        me = { sid: m.you.sid, owner: m.you.owner };
+        me = { sid: m.you.sid, owner: m.you.owner, isOwner: !!m.you.isOwner };
+        $("#b-owner").hidden = !me.isOwner;
         if (m.you.synced) adoptSelf(m.you, true);
         for (const a of avatars.values()) if (a.bubbleEl) a.bubbleEl.remove();
         avatars.clear();
@@ -1864,7 +2028,7 @@
     if (d.moved) return;
     const { lx, ly } = toScene(e.clientX, e.clientY);
     if (d.onGhost) { placeHere(); return; }
-    const gh = snap(lx, ly, mode.id);
+    const gh = snap(lx, ly, mode.id, mode.itemKind);
     if (gh) mode.ghost = gh;
     else if (!inBuilding(lx, ly)) stopPlacing();
   });
@@ -1883,12 +2047,12 @@
     if (drag && mode) {
       if (!drag.moved && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 8) return;
       drag.moved = true;
-      const gh = snap(lx + drag.dx, ly + drag.dy, mode.id);
+      const gh = snap(lx + drag.dx, ly + drag.dy, mode.id, mode.itemKind);
       if (gh) mode.ghost = gh;
       return;
     }
     if (mode) {
-      if (e.pointerType === "mouse") mode.ghost = snap(lx, ly, mode.id);
+      if (e.pointerType === "mouse") mode.ghost = snap(lx, ly, mode.id, mode.itemKind);
       cv.style.cursor = mode.ghost ? "none" : "default";
       return;
     }
@@ -1910,7 +2074,7 @@
     const { lx, ly } = toScene(e.clientX, e.clientY);
 
     if (mode) {
-      const gh = snap(lx, ly, mode.id);
+      const gh = snap(lx, ly, mode.id, mode.itemKind);
       if (!gh) { if (!inBuilding(lx, ly)) stopPlacing(); return; }
       mode.ghost = gh;
       placeHere();
@@ -2019,6 +2183,21 @@
     if (mode) stopPlacing();
     else openEditor();
   };
+  $("#b-owner").onclick = () => {
+    if (editor.dataset.for === "owner") closeEditor();
+    else openOwnerPanel();
+  };
+  // owner's key icon
+  {
+    const c = $("#b-owner canvas").getContext("2d");
+    R(c, 1, 2, 4, 1, "#f4b41a");
+    R(c, 0, 3, 1, 3, "#f4b41a");
+    R(c, 5, 3, 1, 3, "#f4b41a");
+    R(c, 1, 6, 4, 1, "#f4b41a");
+    R(c, 6, 4, 5, 1, "#f4b41a");
+    R(c, 8, 5, 1, 2, "#f4b41a");
+    R(c, 10, 5, 1, 2, "#f4b41a");
+  }
   // X login: guests tap to sign in, signed-in visitors see their picture and can sign out
   const xBtn = $("#b-x");
   {
@@ -2258,10 +2437,10 @@
     const order = shop.plants
       .filter((p) => p.y - 16 >= roofY)
       .sort((a, b) => a.y - b.y || a.x - b.x);
-    for (const p of order) shelfUnder(p.x, p.y);
+    for (const p of order) if ((p.kind || "flower") === "flower") shelfUnder(p.x, p.y);
     for (const p of order) {
       if (mode && mode.kind === "move" && mode.id === p.id) g.globalAlpha = 0.3;
-      drawPlant(g, p, p.y, now, false);
+      drawItem(g, p, p.y, now, false);
       drawBadge(p.x, p.y, p.avatar);
       g.globalAlpha = 1;
       const hov = hover && hover.kind === "plant" && hover.p.id === p.id;
