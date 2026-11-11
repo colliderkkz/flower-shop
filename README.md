@@ -8,7 +8,7 @@ A tiny shared pixel-art flower shop. Everyone who opens the page walks around th
 - rename themselves, change outfits, or draw their own character pixel by pixel
 - leave emotes, poke each other, and click the sky to release butterflies
 - switch night mode (it also follows the clock)
-- sign in with X to show their avatar and handle under their pots and keep the same character on every device (optional; guests work without it)
+- sign in with X to show a small avatar on their pots (under the shelf for pots on a wall) and keep the same character on every device (optional; guests work without it)
 
 ## How it is built
 
@@ -17,7 +17,7 @@ A tiny shared pixel-art flower shop. Everyone who opens the page walks around th
 | Page, canvas renderer, UI | `public/index.html`, `public/app.js` (plain JS, no build step) |
 | Worker: static assets, X login, routing | `src/index.ts` (`export default`) |
 | Shop state and live sync | `FlowerShopDO` in `src/index.ts`: one Durable Object with SQLite storage, WebSocket hibernation, and an alarm that grows the plants |
-| Preset art for flowers, jellyfish and furniture | `src/templates.ts` |
+| Preset art for flowers, jellyfish and furniture, and the built-in pieces | `src/templates.ts` (art), `FIXTURE_ART` in `public/app.js` (drawing) |
 | Font | Fusion Pixel 12px, SIL OFL (`public/fonts/OFL.txt`) |
 
 The whole shop is a single Durable Object, named by the `SHOP_ID` variable. Change `SHOP_ID` and you get a fresh, empty shop; set it back and the old one returns.
@@ -36,6 +36,10 @@ Set `OWNER_X` to one or more X handles, separated by commas, without the `@`. Wh
   - whether visitors can add that kind at all
   - which presets are allowed (click a preset to toggle it)
   - whether visitors may draw their own (自己画) instead of picking a preset
+
+The shop's own pieces are furniture too: the counter, windows, jellyfish tank, notice board, clock, poster, pendant lamp and hanging plants. They appear as presets in the furniture row, so the owner can let visitors place them or not. Each piece has its own spot: windows, the board, the clock and the poster hang on a wall; the lamp and hanging plants hang from the ceiling; the tank stands on a floor or a window sill; the counter stands on the floor. Pots fit on a window sill too.
+
+The owner can always add any piece, whatever the settings say. To move or remove pieces, open the panel and press 摆家具 (arrange). Clicking a piece then opens a card with ↔ (move) and 搬走 (remove). Press the key button or Escape to finish arranging. Outside arrange mode, the counter, board, tank, lamp and poster keep their click effects.
 
 The server enforces these settings, and changes reach everyone in the shop straight away. They're stored in the shop's Durable Object, so they survive deploys. With no settings saved, everything is allowed.
 

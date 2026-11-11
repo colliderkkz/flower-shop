@@ -22,44 +22,66 @@
   const STAIR_X = 123;
   const POT_W = 12;
   const POT_H = 29;
+  const CEIL = 66; // a story's ceiling, above its floor
 
-  // flowers go on floors, sills and wall shelves; furniture stands on floors; jellyfish float in the air
-  function spotAllowed(x, y, kind = "flower") {
-    if (x < WALL.x0 || x > WALL.x1 || y > FLOOR_Y) return false;
-    const k = Math.floor((FLOOR_Y - y) / STORY_H);
+  // The shop's built-in pieces are furniture like any other (FIXTURES in src/templates.ts):
+  // the owner can move, remove and add them. Each is drawn by FIXTURE_ART further down.
+  const FIXTURES = {
+    counter: { w: 78, h: 50, mount: "floor" },
+    window: { w: 67, h: 29, below: 3, mount: "wall" },
+    tank: { w: 15, h: 14, mount: "sill" },
+    board: { w: 16, h: 20, mount: "wall" },
+    clock: { w: 13, h: 13, mount: "wall" },
+    poster: { w: 12, h: 15, mount: "wall" },
+    pendant: { w: 11, h: 21, mount: "ceiling" },
+    vine: { w: 10, h: 19, mount: "ceiling" },
+  };
+  const isFixture = (key) => typeof key === "string" && Object.hasOwn(FIXTURES, key);
+
+  // Everything in the shop is a box standing on (x, y), the centre of its bottom edge.
+  function sizeOf(p) {
+    if (isFixture(p.deco)) { const f = FIXTURES[p.deco]; return { w: f.w, h: f.h, below: f.below || 0, mount: f.mount }; }
+    const kind = p.kind || "flower";
+    return { w: POT_W, h: POT_H, below: 0, mount: kind === "furniture" ? "floor" : kind };
+  }
+  function boxOf(p) {
+    const s = sizeOf(p);
+    const l = p.x - (s.w >> 1);
+    return { l, r: l + s.w, t: p.y - s.h, b: p.y + s.below };
+  }
+  // a pot or a tank standing on a window's sill
+  function onSill(p, win) {
+    const m = sizeOf(p).mount;
+    if (win.deco !== "window" || (m !== "flower" && m !== "sill") || p.y !== win.y) return false;
+    const a = boxOf(p);
+    const w = boxOf(win);
+    return a.l >= w.l + 2 && a.r <= w.r - 2;
+  }
+
+  // Keep in step with spotAllowed() in src/index.ts (this one also stays below the visible roof).
+  function spotAllowed(p, others) {
+    const b = boxOf(p);
+    const { h, mount } = sizeOf(p);
+    if (b.l < 19 || b.r > W - 19 || p.y > FLOOR_Y) return false;
+    const k = Math.floor((FLOOR_Y - p.y) / STORY_H);
     if (k < 0 || k > topStory || k >= MAX_STORIES) return false;
-    if (y - 22 < 31 - yOff) return false; // below the roof
-    const fy = FLOOR_Y - k * STORY_H;
-    const d = fy - y;
-    const onFloor = d === 0 && (k === 0 || x < 112 || x > 134);
-    const onSill = k >= 1 && d === 36 && x >= 47 && x <= 80;
-    const onWall = d >= 7 && d <= 44;
-    if (kind === "furniture" ? !onFloor : kind === "jelly" ? !onWall : !onFloor && !onSill && !onWall) return false;
-
-    if (x + 6 > 115 && x - 6 < 131) return false;
-    if (kind === "jelly") return true;
-
-    const top = y - 22;
-    const bottom = onFloor || onSill ? y : y + 7;
-    const blocks =
-      k === 0
-        ? [[36, 105, 80, 67]]
-        : k === 1
-        ? [
-            [43, 37, 63, 32],
-            [45, 73, 16, 20],
-            [91, 73, 13, 13],
-            [108, 32, 14, 24],
-            [152, 32, 12, 18],
-            ...(W - 30 > 242 ? [[238, 32, 12, 18]] : []), // second vine, only in a wide enough house
-          ]
-        : [
-            [43, fy - 65, 63, 32],
-          ];
-
-    return !blocks.some(([bx, by, bw, bh], i) => {
-      if (i === 0 && onSill) return false;
-      return x + 6 > bx && x - 6 < bx + bw && bottom > by && top < by + bh;
+    if (b.t < 31 - yOff) return false; // below the roof
+    const d = FLOOR_Y - k * STORY_H - p.y;
+    const sill = others.some((o) => o.id !== p.id && onSill(p, o));
+    const wall = d >= 7 && d <= 44;
+    const fits =
+      mount === "floor" ? d === 0
+      : mount === "sill" ? d === 0 || sill
+      : mount === "wall" ? d >= 2 && d + h <= CEIL
+      : mount === "ceiling" ? d + h === CEIL
+      : mount === "jelly" ? wall
+      : d === 0 || sill || wall;
+    if (!fits) return false;
+    if (mount !== "ceiling" && b.r > 115 && b.l < 131) return false;
+    return !others.some((o) => {
+      if (o.id === p.id || onSill(p, o) || onSill(o, p)) return false;
+      const c = boxOf(o);
+      return b.l < c.r && c.l < b.r && b.t < c.b && c.t < b.b;
     });
   }
 
@@ -90,7 +112,7 @@
 
   // items outside a shrunken house stay saved but out of sight
   function inHouse(p) {
-    return p.x <= WALL.x1 && Math.floor((FLOOR_Y - p.y) / STORY_H) < MAX_STORIES;
+    return boxOf(p).r <= W - 19 && Math.floor((FLOOR_Y - p.y) / STORY_H) < MAX_STORIES;
   }
   const WALK_SPEED = 0.11; // scene px per ms
 
@@ -176,13 +198,13 @@
       avatarCache.set(url, e);
       const img = new Image();
       img.onload = () => {
-        // shrunk to 7 x 7 so it sits in the scene like the rest of the pixel art
+        // shrunk to 4 x 4 so it stays a small tag next to the pixel art
         const c = document.createElement("canvas");
-        c.width = 7;
-        c.height = 7;
+        c.width = 4;
+        c.height = 4;
         const ctx = c.getContext("2d");
         ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(img, 0, 0, 7, 7);
+        ctx.drawImage(img, 0, 0, 4, 4);
         e.pix = c;
       };
       img.src = avatarSrc(url);
@@ -190,12 +212,19 @@
     return e.pix;
   }
 
-  // the planter's face on the front of the pot, right under the flower
-  function drawBadge(x, y, url) {
+  // the planter's face: under a wall shelf between its legs, or on the front of a pot standing on
+  // a floor or sill. Furniture and jellyfish don't get one, so it never covers them.
+  function drawBadge(p, y, url) {
+    if ((p.kind || "flower") !== "flower") return;
     const pix = url && avatarPix(url);
     if (!pix) return;
-    R(g, x - 4, y - 8, 9, 9, INK);
-    g.drawImage(pix, x - 3, y - 7);
+    if (hasShelf({ ...p, y })) {
+      R(g, p.x - 2, y + 3, 6, 5, INK);
+      g.drawImage(pix, p.x - 1, y + 3);
+      return;
+    }
+    R(g, p.x - 2, y - 6, 6, 6, INK);
+    g.drawImage(pix, p.x - 1, y - 5);
   }
 
   // ---------- drawing helpers ----------
@@ -308,6 +337,7 @@
   // anything a visitor added: flowers grow in pots, furniture stands on the floor,
   // jellyfish bob in the air and wave their tentacles
   function drawItem(ctx, p, y, now, ghost) {
+    if (p.deco) return drawFixture(ctx, p, y, now);
     const kind = p.kind || "flower";
     if (kind === "flower") return drawPlant(ctx, p, y, now, ghost);
     if (kind === "furniture") return drawArtRows(ctx, p.art, p.x - 5, y - ART_H, () => 0);
@@ -324,6 +354,22 @@
     const ctx = c.getContext("2d");
     drawItem(ctx, { x: 5, id: 0, art, pot, status, kind }, ART_H + 7, 0, true);
     return c;
+  }
+
+  // a built-in piece at 1:1, shown no bigger than maxW x maxH css px (pixel-doubled when it fits)
+  function fixtureCanvas(deco, maxW = 66, maxH = 44) {
+    const f = FIXTURES[deco];
+    const c = document.createElement("canvas");
+    c.width = f.w;
+    c.height = f.h + (f.below || 0);
+    drawFixture(c.getContext("2d"), { deco, x: f.w >> 1, id: 0 }, f.h, 0);
+    const s = Math.min(2, maxW / c.width, maxH / c.height);
+    c.style.width = Math.round(c.width * s) + "px";
+    c.style.height = Math.round(c.height * s) + "px";
+    return c;
+  }
+  function itemCanvas(p, maxW, maxH) {
+    return isFixture(p.deco) ? fixtureCanvas(p.deco, maxW, maxH) : miniCanvas(p.art, p.pot, p.status, p.kind);
   }
 
   // ---------- sound ----------
@@ -359,51 +405,55 @@
     return "#cfe9f7";
   }
 
-  function drawSkyWindow(wx, wy, skyCol, night, winter, now, wh = 29) {
+  // the sky outside right now; drawRoom() updates it every frame
+  let skyNow = { skyCol: skyColor(12), night: false, winter: false };
+
+  function drawSkyWindow(c, wx, wy, now, wh = 29) {
+    const { skyCol, night, winter } = skyNow;
     const ih = wh - 2;
-    R(g, wx, wy, 63, wh, INK);
-    R(g, wx + 1, wy + 1, 61, ih, skyCol);
-    g.save();
-    g.beginPath();
-    g.rect(wx + 1, wy + 1, 61, ih);
-    g.clip();
+    R(c, wx, wy, 63, wh, INK);
+    R(c, wx + 1, wy + 1, 61, ih, skyCol);
+    c.save();
+    c.beginPath();
+    c.rect(wx + 1, wy + 1, 61, ih);
+    c.clip();
     if (night) {
       for (const [sx, sy] of [[7, 5], [18, 10], [27, 4], [40, 8], [56, 17], [13, 15]]) {
-        if (sy < ih && Math.floor(now / 900 + sx + wy) % 5 !== 0) R(g, wx + sx, wy + sy, 1, 1, "#fdf0c2");
+        if (sy < ih && Math.floor(now / 900 + sx + wy) % 5 !== 0) R(c, wx + sx, wy + sy, 1, 1, "#fdf0c2");
       }
-      R(g, wx + 49, wy + 4, 6, 6, "#fdf0c2");
-      R(g, wx + 51, wy + 3, 6, 6, skyCol);
+      R(c, wx + 49, wy + 4, 6, 6, "#fdf0c2");
+      R(c, wx + 51, wy + 3, 6, 6, skyCol);
     } else {
       const cx = wx - 13 + ((now / 160 - wy) % 100);
-      R(g, cx, wy + 6, 10, 3, "#ffffff");
-      R(g, cx + 2, wy + 4, 5, 2, "#ffffff");
-      R(g, cx + 34, wy + 13, 8, 2, "#ffffff");
-      R(g, cx + 35, wy + 12, 4, 1, "#ffffff");
+      R(c, cx, wy + 6, 10, 3, "#ffffff");
+      R(c, cx + 2, wy + 4, 5, 2, "#ffffff");
+      R(c, cx + 34, wy + 13, 8, 2, "#ffffff");
+      R(c, cx + 35, wy + 12, 4, 1, "#ffffff");
     }
     if (winter) {
       for (let i = 0; i < 12; i++) {
         const sx = wx + 1 + ((i * 17 + now / 220 * (1 + (i % 3) * 0.4)) % 61);
         const sy = wy + 1 + ((now / (70 + (i % 4) * 25) + i * 23) % ih);
-        R(g, sx, sy, 1, 1, "#ffffff");
+        R(c, sx, sy, 1, 1, "#ffffff");
       }
     }
-    g.restore();
-    R(g, wx + 31, wy + 1, 1, ih, INK);
-    R(g, wx + 1, wy + Math.floor(wh / 2), 61, 1, INK);
-    R(g, wx - 2, wy + wh, 67, 2, "#c08552");
-    R(g, wx - 2, wy + wh + 2, 67, 1, INK);
+    c.restore();
+    R(c, wx + 31, wy + 1, 1, ih, INK);
+    R(c, wx + 1, wy + Math.floor(wh / 2), 61, 1, INK);
+    R(c, wx - 2, wy + wh, 67, 2, "#c08552");
+    R(c, wx - 2, wy + wh + 2, 67, 1, INK);
   }
 
-  function drawHangingVine(hx, topY, now) {
+  function drawHangingVine(c, hx, topY, now) {
     const sw = Math.floor(now / 1100 + hx) % 2;
-    R(g, hx, topY, 1, 6, "#8d6e63");
-    R(g, hx - 4, topY + 6, 9, 4, INK);
-    R(g, hx - 3, topY + 6, 7, 3, "#e8e2d4");
+    R(c, hx, topY, 1, 6, "#8d6e63");
+    R(c, hx - 4, topY + 6, 9, 4, INK);
+    R(c, hx - 3, topY + 6, 7, 3, "#e8e2d4");
     for (let k = 0; k < 5; k++) {
-      R(g, hx - 4 + (k % 2) * 6 + sw, topY + 10 + k * 2, 2, 2, k % 2 ? "#68b054" : "#4b8b3b");
+      R(c, hx - 4 + (k % 2) * 6 + sw, topY + 10 + k * 2, 2, 2, k % 2 ? "#68b054" : "#4b8b3b");
     }
-    R(g, hx - 3 + sw, topY + 10, 1, 8, "#4b8b3b");
-    R(g, hx + 3 + sw, topY + 10, 1, 9, "#4b8b3b");
+    R(c, hx - 3 + sw, topY + 10, 1, 8, "#4b8b3b");
+    R(c, hx + 3 + sw, topY + 10, 1, 9, "#4b8b3b");
   }
 
   function drawRoom(now) {
@@ -414,6 +464,7 @@
     const night = isNight();
     const skyCol = night ? skyColor(0) : clockNight() ? skyColor(12) : skyColor(hr);
     const roofY = 31 - yOff; // always 31 scene-px below the top of the canvas
+    skyNow = { skyCol, night, winter };
 
     // open door panel outside the left wall (1F)
     R(g, 3, 108, 13, 64, INK);
@@ -464,175 +515,198 @@
         R(g, 120, ry, 7, 1, INK);
         R(g, 120, ry + 1, 7, 1, "#c08552");
       }
-
-      if (k >= 2) {
-        const ceilY = k === topStory ? roofY : fy - STORY_H + 4;
-        const wy = Math.max(ceilY + 5, fy - 65);
-        const wh = Math.max(16, (fy - 36) - wy);
-        // upper floors are bare rooms with a window, left for visitors to fill
-        drawSkyWindow(43, wy, skyCol, night, winter, now, wh);
-      }
     }
+    // the windows, lamps and everything else in the rooms are furniture now (FIXTURE_ART)
 
-    // 2F window with real-time sky + jellyfish bowl
-    drawSkyWindow(43, 37, skyCol, night, winter, now);
-    R(g, 90, 52, 13, 1, INK);
-    R(g, 89, 53, 1, 12, INK);
-    R(g, 103, 53, 1, 12, INK);
-    R(g, 90, 65, 13, 1, INK);
-    R(g, 90, 53, 13, 12, "#eaf6f9");
-    R(g, 90, 56, 13, 9, "#c7e8f1");
-    R(g, 91, 57, 1, 4, "#ffffff");
-    {
-      const kick = Math.max(0, jellyKick - now) / 600;
-      const jx = 96 + Math.round(Math.sin(now / 1300) * 2);
-      const jy = 59 + Math.round(Math.sin(now / 700) * 1.5 - kick * 3);
-      R(g, jx - 2, jy, 5, 2, "#ffb3d1");
-      R(g, jx - 1, jy - 1, 3, 1, "#ffd6e6");
-      const ph = Math.floor(now / 300) % 2;
-      R(g, jx - 2, jy + 2 + ph, 1, 2, "#ff8fab");
-      R(g, jx, jy + 2, 1, 3, "#ff8fab");
-      R(g, jx + 2, jy + 3 - ph, 1, 2, "#ff8fab");
-    }
-
-    // 2F notice board of recent visits
-    const boardHover = hover && hover.kind === "prop" && hover.id === "board";
-    R(g, 45, 74, 16, 20, boardHover ? RED : INK);
-    R(g, 46, 75, 14, 18, "#c49a6c");
-    R(g, 48, 77, 6, 5, "#ffffff");
-    R(g, 53, 83, 6, 6, "#fff8d6");
-    R(g, 47, 86, 5, 5, "#ffe0ea");
-    R(g, 50, 77, 1, 1, RED);
-    R(g, 55, 83, 1, 1, "#4ea8de");
-    R(g, 49, 86, 1, 1, "#4b8b3b");
-    R(g, 49, 79, 4, 1, "#bdb6aa");
-    R(g, 54, 86, 4, 1, "#bdb6aa");
-
-    // 2F clock
-    R(g, 91, 74, 13, 13, INK);
-    R(g, 92, 75, 11, 11, "#ffffff");
-    {
-      const m = d.getMinutes();
-      const h = (hr % 12) + m / 60;
-      const am = (m / 60) * Math.PI * 2 - Math.PI / 2;
-      const ah = (h / 12) * Math.PI * 2 - Math.PI / 2;
-      for (let i = 1; i <= 4; i++) R(g, 97 + Math.round(Math.cos(am) * i), 80 + Math.round(Math.sin(am) * i), 1, 1, INK);
-      for (let i = 1; i <= 2; i++) R(g, 97 + Math.round(Math.cos(ah) * i), 80 + Math.round(Math.sin(ah) * i), 1, 1, RED);
-      R(g, 97, 80, 1, 1, INK);
-    }
-
-    // 2F ceiling vines & pendant lamp
-    const ceil2F = topStory >= 2 ? 36 : roofY;
-    for (const hx of [156, 242]) if (hx < RW - 12) drawHangingVine(hx, ceil2F, now);
-    R(g, 114, ceil2F, 1, 52 - ceil2F, INK);
-    R(g, 109, 52, 11, 4, INK);
-    R(g, 110, 52, 9, 3, RED);
-    R(g, 111, 52, 2, 1, "#ff6b6b");
-    R(g, 113, 56, 3, 1, lampOn ? "#fff3b0" : "#d9d4cc");
-
-    // 1F shimenawa rope by the door + soft-serve poster above the counter
+    // 1F shimenawa rope by the door
     R(g, 18, 107, 17, 2, "#d8c48a");
     for (const sx of [21, 30]) {
       R(g, sx, 109, 3, 5, "#ffffff");
       R(g, sx + 1, 111, 2, 3, "#d8d2c7");
     }
-    R(g, 64, 107, 12, 15, INK);
-    R(g, 65, 108, 10, 13, "#fff5e6");
-    R(g, 68, 110, 4, 2, "#ffffff");
-    R(g, 67, 112, 6, 2, "#ffe0ea");
-    R(g, 68, 114, 4, 2, "#d9a066");
-    R(g, 69, 116, 2, 2, "#d9a066");
-    R(g, 70, 118, 1, 1, "#c08552");
-
-    // 1F counter
-    R(g, 37, 136, 78, 1, INK);
-    R(g, 38, 137, 76, 2, "#d4a373");
-    R(g, 37, 139, 78, 1, INK);
-    R(g, 39, 140, 74, 32, "#a97142");
-    R(g, 38, 140, 1, 32, INK);
-    R(g, 113, 140, 1, 32, INK);
-    for (let x = 50; x < 112; x += 12) R(g, x, 142, 1, 28, "#8a5a32");
-
-    // offering-box seed box
-    const seedHover = (hover && hover.kind === "prop" && hover.id === "seedbox") || (mode && mode.kind === "plant");
-    R(g, 41, 122, 20, 14, seedHover ? "#4b8b3b" : INK);
-    R(g, 42, 123, 18, 12, "#7a4a26");
-    R(g, 42, 123, 18, 3, "#5c3a21");
-    for (let i = 0; i < 9; i++) R(g, 43 + i * 2, 124, 1, 2, "#2a1a0e");
-    R(g, 42, 129, 18, 1, "#e6b84a");
-    R(g, 45, 122, 2, 1, "#e84a5f");
-    R(g, 51, 122, 2, 1, "#f4b41a");
-    R(g, 56, 122, 2, 1, "#68b054");
-    {
-      const glint = (now % 5000) / 5000;
-      if (glint < 0.25) R(g, 43 + Math.floor(glint * 4 * 16), 130, 1, 1, "#ffffff");
-    }
-
-    // donut
-    if (donutBites >= 3 && now > donutBackAt) donutBites = 0;
-    R(g, 62, 135, 15, 1, "#c9c3b8");
-    R(g, 63, 134, 13, 1, "#ffffff");
-    if (donutBites < 3) {
-      const maxX = 73 - donutBites * 2;
-      const rows = [
-        [66, 72, 129, "#ff8fab"], [65, 73, 130, "#ff8fab"], [65, 73, 131, "#ff8fab"],
-        [66, 72, 132, "#d9a066"], [67, 71, 133, "#b97f45"],
-      ];
-      for (const [x0, x1, y, c] of rows) {
-        for (let x = x0; x <= Math.min(x1, maxX); x++) {
-          const hole = (y === 130 || y === 131) && x >= 68 && x <= 70;
-          R(g, x, y, 1, 1, hole ? "#c97a8c" : c);
-        }
-      }
-      R(g, 66, 130, 1, 1, "#ffffff");
-      if (maxX >= 72) R(g, 72, 131, 1, 1, "#4ea8de");
-      R(g, 67, 129, 1, 1, "#f4b41a");
-    }
-
-    // sukiyaki pot with steam
-    R(g, 80, 133, 12, 3, "#55504a");
-    R(g, 77, 127, 18, 1, INK);
-    R(g, 78, 128, 16, 5, INK);
-    R(g, 79, 128, 14, 4, "#3a3631");
-    R(g, 79, 127, 3, 1, "#c2854a");
-    R(g, 83, 127, 2, 1, "#ffffff");
-    R(g, 86, 127, 3, 1, "#68b054");
-    R(g, 90, 127, 2, 1, "#c2854a");
-    R(g, 76, 129, 2, 1, INK);
-    R(g, 94, 129, 2, 1, INK);
-    for (let k = 0; k < 3; k++) {
-      const t = ((now / 1400) + k / 3) % 1;
-      const sy = 125 - t * 14;
-      const sx = 81 + k * 5 + Math.round(Math.sin(now / 400 + k * 2) * 1.2);
-      R(g, sx, sy, 1, 2, t > 0.6 ? "#ece8e1" : "#d9d4cc");
-    }
-
-    // the shop cat (喵) with a red bow
-    const catAwake = now < catAwakeUntil || (hover && hover.kind === "prop" && hover.id === "cat");
-    R(g, 99, 130, 10, 6, INK);
-    R(g, 100, 131, 8, 5, "#e07a3c");
-    R(g, 101, 133, 4, 3, "#ffffff");
-    R(g, 96, 128, 6, 7, INK);
-    R(g, 97, 129, 4, 5, "#e07a3c");
-    R(g, 96, 127, 2, 2, INK);
-    R(g, 100, 127, 2, 2, INK);
-    R(g, 97, 125, 2, 2, RED);
-    R(g, 100, 125, 2, 2, RED);
-    R(g, 99, 126, 1, 1, "#a81c30");
-    if (catAwake) {
-      R(g, 97, 131, 1, 1, INK);
-      R(g, 99, 131, 1, 1, INK);
-    } else {
-      R(g, 97, 131, 3, 1, INK);
-      const z = (now % 3000) / 3000;
-      if (z < 0.6) R(g, 94 - Math.floor(z * 6), 124 - Math.floor(z * 10), 2, 1, "#bdb6aa");
-    }
-    const tail = Math.floor(now / (catAwake ? 200 : 900)) % 2;
-    R(g, 108, 131 - tail, 4, 2, INK);
-    R(g, 109, 131 - tail, 2, 1, "#e07a3c");
 
     // 1F ground line
     R(g, 0, GY, W, 1, INK);
+  }
+
+  // ---------- the built-in pieces ----------
+  // Each piece is drawn where it first stood (x0, y0) and shifted to wherever it is now.
+  // `ceil` (ceiling pieces only) is the ceiling above it, in those same first-stood coordinates.
+  const FIXTURE_ART = {
+    counter: { x0: 76, y0: 172, draw(c, now, p) {
+      R(c, 37, 136, 78, 1, INK);
+      R(c, 38, 137, 76, 2, "#d4a373");
+      R(c, 37, 139, 78, 1, INK);
+      R(c, 39, 140, 74, 32, "#a97142");
+      R(c, 38, 140, 1, 32, INK);
+      R(c, 113, 140, 1, 32, INK);
+      for (let x = 50; x < 112; x += 12) R(c, x, 142, 1, 28, "#8a5a32");
+
+      // offering-box seed box
+      const seedHover = (hover && hover.kind === "prop" && hover.p === p && hover.id === "seedbox") || (mode && mode.kind === "plant");
+      R(c, 41, 122, 20, 14, seedHover ? "#4b8b3b" : INK);
+      R(c, 42, 123, 18, 12, "#7a4a26");
+      R(c, 42, 123, 18, 3, "#5c3a21");
+      for (let i = 0; i < 9; i++) R(c, 43 + i * 2, 124, 1, 2, "#2a1a0e");
+      R(c, 42, 129, 18, 1, "#e6b84a");
+      R(c, 45, 122, 2, 1, "#e84a5f");
+      R(c, 51, 122, 2, 1, "#f4b41a");
+      R(c, 56, 122, 2, 1, "#68b054");
+      {
+        const glint = (now % 5000) / 5000;
+        if (glint < 0.25) R(c, 43 + Math.floor(glint * 4 * 16), 130, 1, 1, "#ffffff");
+      }
+
+      // donut
+      if (donutBites >= 3 && now > donutBackAt) donutBites = 0;
+      R(c, 62, 135, 15, 1, "#c9c3b8");
+      R(c, 63, 134, 13, 1, "#ffffff");
+      if (donutBites < 3) {
+        const maxX = 73 - donutBites * 2;
+        const rows = [
+          [66, 72, 129, "#ff8fab"], [65, 73, 130, "#ff8fab"], [65, 73, 131, "#ff8fab"],
+          [66, 72, 132, "#d9a066"], [67, 71, 133, "#b97f45"],
+        ];
+        for (const [x0, x1, y, col] of rows) {
+          for (let x = x0; x <= Math.min(x1, maxX); x++) {
+            const hole = (y === 130 || y === 131) && x >= 68 && x <= 70;
+            R(c, x, y, 1, 1, hole ? "#c97a8c" : col);
+          }
+        }
+        R(c, 66, 130, 1, 1, "#ffffff");
+        if (maxX >= 72) R(c, 72, 131, 1, 1, "#4ea8de");
+        R(c, 67, 129, 1, 1, "#f4b41a");
+      }
+
+      // sukiyaki pot with steam
+      R(c, 80, 133, 12, 3, "#55504a");
+      R(c, 77, 127, 18, 1, INK);
+      R(c, 78, 128, 16, 5, INK);
+      R(c, 79, 128, 14, 4, "#3a3631");
+      R(c, 79, 127, 3, 1, "#c2854a");
+      R(c, 83, 127, 2, 1, "#ffffff");
+      R(c, 86, 127, 3, 1, "#68b054");
+      R(c, 90, 127, 2, 1, "#c2854a");
+      R(c, 76, 129, 2, 1, INK);
+      R(c, 94, 129, 2, 1, INK);
+      for (let k = 0; k < 3; k++) {
+        const t = ((now / 1400) + k / 3) % 1;
+        const sy = 125 - t * 14;
+        const sx = 81 + k * 5 + Math.round(Math.sin(now / 400 + k * 2) * 1.2);
+        R(c, sx, sy, 1, 2, t > 0.6 ? "#ece8e1" : "#d9d4cc");
+      }
+
+      // the shop cat (喵) with a red bow
+      const catAwake = now < catAwakeUntil || (hover && hover.kind === "prop" && hover.p === p && hover.id === "cat");
+      R(c, 99, 130, 10, 6, INK);
+      R(c, 100, 131, 8, 5, "#e07a3c");
+      R(c, 101, 133, 4, 3, "#ffffff");
+      R(c, 96, 128, 6, 7, INK);
+      R(c, 97, 129, 4, 5, "#e07a3c");
+      R(c, 96, 127, 2, 2, INK);
+      R(c, 100, 127, 2, 2, INK);
+      R(c, 97, 125, 2, 2, RED);
+      R(c, 100, 125, 2, 2, RED);
+      R(c, 99, 126, 1, 1, "#a81c30");
+      if (catAwake) {
+        R(c, 97, 131, 1, 1, INK);
+        R(c, 99, 131, 1, 1, INK);
+      } else {
+        R(c, 97, 131, 3, 1, INK);
+        const z = (now % 3000) / 3000;
+        if (z < 0.6) R(c, 94 - Math.floor(z * 6), 124 - Math.floor(z * 10), 2, 1, "#bdb6aa");
+      }
+      const tail = Math.floor(now / (catAwake ? 200 : 900)) % 2;
+      R(c, 108, 131 - tail, 4, 2, INK);
+      R(c, 109, 131 - tail, 2, 1, "#e07a3c");
+    } },
+    poster: { x0: 70, y0: 122, draw(c) {
+      R(c, 64, 107, 12, 15, INK);
+      R(c, 65, 108, 10, 13, "#fff5e6");
+      R(c, 68, 110, 4, 2, "#ffffff");
+      R(c, 67, 112, 6, 2, "#ffe0ea");
+      R(c, 68, 114, 4, 2, "#d9a066");
+      R(c, 69, 116, 2, 2, "#d9a066");
+      R(c, 70, 118, 1, 1, "#c08552");
+    } },
+    window: { x0: 74, y0: 66, draw(c, now) {
+      drawSkyWindow(c, 43, 37, now);
+    } },
+    tank: { x0: 96, y0: 66, draw(c, now) {
+      R(c, 90, 52, 13, 1, INK);
+      R(c, 89, 53, 1, 12, INK);
+      R(c, 103, 53, 1, 12, INK);
+      R(c, 90, 65, 13, 1, INK);
+      R(c, 90, 53, 13, 12, "#eaf6f9");
+      R(c, 90, 56, 13, 9, "#c7e8f1");
+      R(c, 91, 57, 1, 4, "#ffffff");
+      {
+        const kick = Math.max(0, jellyKick - now) / 600;
+        const jx = 96 + Math.round(Math.sin(now / 1300) * 2);
+        const jy = 59 + Math.round(Math.sin(now / 700) * 1.5 - kick * 3);
+        R(c, jx - 2, jy, 5, 2, "#ffb3d1");
+        R(c, jx - 1, jy - 1, 3, 1, "#ffd6e6");
+        const ph = Math.floor(now / 300) % 2;
+        R(c, jx - 2, jy + 2 + ph, 1, 2, "#ff8fab");
+        R(c, jx, jy + 2, 1, 3, "#ff8fab");
+        R(c, jx + 2, jy + 3 - ph, 1, 2, "#ff8fab");
+      }
+    } },
+    board: { x0: 53, y0: 94, draw(c, now, p) {
+      const boardHover = hover && hover.kind === "prop" && hover.p === p;
+      R(c, 45, 74, 16, 20, boardHover ? RED : INK);
+      R(c, 46, 75, 14, 18, "#c49a6c");
+      R(c, 48, 77, 6, 5, "#ffffff");
+      R(c, 53, 83, 6, 6, "#fff8d6");
+      R(c, 47, 86, 5, 5, "#ffe0ea");
+      R(c, 50, 77, 1, 1, RED);
+      R(c, 55, 83, 1, 1, "#4ea8de");
+      R(c, 49, 86, 1, 1, "#4b8b3b");
+      R(c, 49, 79, 4, 1, "#bdb6aa");
+      R(c, 54, 86, 4, 1, "#bdb6aa");
+    } },
+    clock: { x0: 97, y0: 87, draw(c) {
+      const d = new Date();
+      const hr = d.getHours();
+      R(c, 91, 74, 13, 13, INK);
+      R(c, 92, 75, 11, 11, "#ffffff");
+      {
+        const m = d.getMinutes();
+        const h = (hr % 12) + m / 60;
+        const am = (m / 60) * Math.PI * 2 - Math.PI / 2;
+        const ah = (h / 12) * Math.PI * 2 - Math.PI / 2;
+        for (let i = 1; i <= 4; i++) R(c, 97 + Math.round(Math.cos(am) * i), 80 + Math.round(Math.sin(am) * i), 1, 1, INK);
+        for (let i = 1; i <= 2; i++) R(c, 97 + Math.round(Math.cos(ah) * i), 80 + Math.round(Math.sin(ah) * i), 1, 1, RED);
+        R(c, 97, 80, 1, 1, INK);
+      }
+    } },
+    pendant: { x0: 114, y0: 57, draw(c, now, p, ceil) {
+      R(c, 114, ceil, 1, 52 - ceil, INK);
+      R(c, 109, 52, 11, 4, INK);
+      R(c, 110, 52, 9, 3, RED);
+      R(c, 111, 52, 2, 1, "#ff6b6b");
+      R(c, 113, 56, 3, 1, lampOn ? "#fff3b0" : "#d9d4cc");
+    } },
+    vine: { x0: 156, y0: 55, draw(c, now, p, ceil) {
+      drawHangingVine(c, 156, ceil, now);
+    } },
+  };
+
+  // the ceiling over a story: the roof on the top floor, else 66 px above its floor
+  function ceilingOf(k) {
+    return k >= topStory ? 31 - yOff : FLOOR_Y - k * STORY_H - CEIL;
+  }
+
+  function drawFixture(ctx, p, y, now) {
+    const a = FIXTURE_ART[p.deco];
+    if (!a) return;
+    const dx = p.x - a.x0;
+    const dy = y - a.y0;
+    const ceil = (ctx === g ? ceilingOf(storyOf(y)) : y - FIXTURES[p.deco].h) - dy;
+    ctx.save();
+    ctx.translate(dx, dy);
+    a.draw(ctx, now, p, ceil);
+    ctx.restore();
   }
 
   // ---------- avatars ----------
@@ -944,80 +1018,115 @@
   }
 
   // ---------- placement ----------
-  function snap(lx, ly, ignoreId, kind = "flower") {
+  // where an item being placed lands near the pointer; item = { kind, deco }
+  function snap(lx, ly, ignoreId, item = {}) {
     const roofY = 31 - yOff;
     if (lx < WALL.x0 - 12 || lx > WALL.x1 + 12 || ly < roofY - 12 || ly > FLOOR_Y + 12) return null;
-    let x = Math.round(Math.min(WALL.x1, Math.max(WALL.x0, lx)));
-    let y = Math.round(ly + 11); // the pointer holds the flower by its middle
+    const kind = item.kind || "flower";
+    const { w, h, mount } = sizeOf(item);
+    const half = w >> 1;
+    let x = Math.round(Math.min(W - 19 - (w - half), Math.max(19 + half, lx)));
+    let y = Math.round(ly + (isFixture(item.deco) ? h / 2 : 11)); // the pointer holds the item by its middle
     const k = Math.max(0, Math.min(topStory, Math.floor((FLOOR_Y + 6 - y) / STORY_H)));
     const fy = FLOOR_Y - k * STORY_H;
-    const sillY = fy - 36;
-    if (kind === "furniture") {
+    const others = shop.plants.filter((p) => p.id !== ignoreId);
+    // a window sill near the pointer, for pots and tanks
+    const win = (mount === "flower" || mount === "sill") && others.find((o) => {
+      if (o.deco !== "window" || storyOf(o.y) !== k || Math.abs(y - o.y) > 5) return false;
+      const b = boxOf(o);
+      return x >= b.l && x <= b.r;
+    });
+    if (mount === "floor") {
       y = fy;
-    } else if (kind === "jelly") {
+    } else if (mount === "ceiling") {
+      y = fy - CEIL + h;
+    } else if (mount === "wall") {
+      // a window hung over pots on the wall puts its sill under them
+      if (item.deco === "window") {
+        const pot = others.find((p) => !p.deco && storyOf(p.y) === k && p.y !== fy && Math.abs(p.y - y) <= 6 && Math.abs(p.x - x) <= half - 8);
+        if (pot) y = pot.y;
+      }
+      y = Math.min(fy - 2, Math.max(fy - CEIL + h, y));
+    } else if (mount === "jelly") {
       y = Math.min(fy - 7, Math.max(fy - 44, y));
-    } else if (Math.abs(y - fy) <= 7) {
+    } else if (mount === "flower" && Math.abs(y - fy) <= 7) {
       y = fy;
-    } else if (k >= 1 && Math.abs(y - sillY) <= 5 && x >= 41 && x <= 86) {
-      y = sillY;
-      x = Math.min(80, Math.max(47, x));
+    } else if (win) {
+      const b = boxOf(win);
+      y = win.y;
+      x = Math.min(b.r - 2 - (w - half), Math.max(b.l + 2 + half, x));
+    } else if (mount === "sill") {
+      y = fy;
     } else {
+      // line up with other pots on this wall
       let bestD = 5;
       let bestY = null;
-      for (const p of shop.plants) {
-        if (p.id === ignoreId || (p.kind || "flower") !== "flower" || storyOf(p.y) !== k || p.y === fy || Math.abs(p.x - x) > 40) continue;
+      for (const p of others) {
+        if ((p.kind || "flower") !== "flower" || p.deco || storyOf(p.y) !== k || p.y === fy || Math.abs(p.x - x) > 40) continue;
         const d = Math.abs(p.y - y);
         if (d < bestD) { bestD = d; bestY = p.y; }
       }
       if (bestY !== null) y = bestY;
       y = Math.min(fy - 7, Math.max(fy - 44, y));
     }
-    const ok = spotAllowed(x, y, kind) &&
-      !shop.plants.some((p) => p.id !== ignoreId && Math.abs(p.x - x) < POT_W && Math.abs(p.y - y) < POT_H);
+    const ok = spotAllowed({ id: ignoreId ?? -1, kind, deco: item.deco, x, y }, others);
     return { x, y, ok };
   }
 
-  function hasShelf(x, y) {
-    const d = ((FLOOR_Y - y) % STORY_H + STORY_H) % STORY_H;
-    if (d === 0) return false;
-    if (y < FLOOR_Y && d === 36 && x >= 47 && x <= 80) return false;
-    return true;
+  // flowers hung on a wall stand on a little shelf; floors and window sills need none
+  function hasShelf(p) {
+    if ((p.kind || "flower") !== "flower" || p.deco) return false;
+    const d = ((FLOOR_Y - p.y) % STORY_H + STORY_H) % STORY_H;
+    return d !== 0 && !shop.plants.some((o) => onSill(p, o));
   }
 
   // a little wooden bracket under every pot hung on the wall
-  function shelfUnder(x, y) {
-    if (!hasShelf(x, y)) return;
+  function shelfUnder(p) {
+    if (!hasShelf(p)) return;
+    const { x, y } = p;
     R(g, x - 7, y, 15, 2, "#c08552");
     R(g, x - 7, y + 2, 15, 1, INK);
-    R(g, x - 5, y + 3, 2, 4, "#7f5539");
-    R(g, x - 3, y + 3, 1, 2, "#7f5539");
-    R(g, x + 4, y + 3, 2, 4, "#7f5539");
-    R(g, x + 3, y + 3, 1, 2, "#7f5539");
+    // legs at the ends, so the planter's avatar fits between them
+    R(g, x - 7, y + 3, 2, 4, "#7f5539");
+    R(g, x - 5, y + 3, 1, 2, "#7f5539");
+    R(g, x + 6, y + 3, 2, 4, "#7f5539");
+    R(g, x + 5, y + 3, 1, 2, "#7f5539");
+  }
+
+  // what the pointer is carrying while placing or moving
+  function modeItem() {
+    return { kind: mode.itemKind || "flower", deco: mode.deco || "" };
   }
 
   function drawGhost(now) {
     if (!mode || !mode.ghost) return;
     const gh = mode.ghost;
     g.globalAlpha = 0.55 + 0.2 * Math.sin(now / 200);
-    const kind = mode.itemKind || "flower";
-    if (kind === "flower") shelfUnder(gh.x, gh.y);
-    drawItem(g, { x: gh.x, id: 0, kind, art: mode.art, pot: mode.pot, status: mode.kind === "move" ? mode.status : "bloom" }, gh.y, now, true);
-    if (mode.kind === "plant") drawBadge(gh.x, gh.y, xUser && xUser.avatar);
-    else drawBadge(gh.x, gh.y, (shop.plants.find((p) => p.id === mode.id) || {}).avatar);
+    const item = { ...modeItem(), x: gh.x, y: gh.y, id: 0, art: mode.art, pot: mode.pot, status: mode.kind === "move" ? mode.status : "bloom" };
+    shelfUnder(item);
+    drawItem(g, item, gh.y, now, true);
+    if (mode.kind === "plant") drawBadge(item, gh.y, xUser && xUser.avatar);
+    else drawBadge(item, gh.y, (shop.plants.find((p) => p.id === mode.id) || {}).avatar);
     g.globalAlpha = 1;
-    const c = gh.ok ? "#4b8b3b" : RED;
-    brackets(gh.x, gh.y, c);
+    brackets(frameOf(item), gh.ok ? "#4b8b3b" : RED);
   }
 
-  function brackets(x, y, c) {
-    R(g, x - 8, y - 24, 3, 1, c);
-    R(g, x - 8, y - 24, 1, 3, c);
-    R(g, x + 6, y - 24, 3, 1, c);
-    R(g, x + 8, y - 24, 1, 3, c);
-    R(g, x - 8, y, 3, 1, c);
-    R(g, x - 8, y - 2, 1, 3, c);
-    R(g, x + 6, y, 3, 1, c);
-    R(g, x + 8, y - 2, 1, 3, c);
+  // the corner marks around a pot, or around a bigger piece's whole box
+  function frameOf(p) {
+    if (!isFixture(p.deco)) return { l: p.x - 8, r: p.x + 8, t: p.y - 24, b: p.y };
+    const b = boxOf(p);
+    return { l: b.l - 2, r: b.r + 1, t: b.t - 2, b: b.b + 1 };
+  }
+
+  function brackets(f, c) {
+    R(g, f.l, f.t, 3, 1, c);
+    R(g, f.l, f.t, 1, 3, c);
+    R(g, f.r - 2, f.t, 3, 1, c);
+    R(g, f.r, f.t, 1, 3, c);
+    R(g, f.l, f.b, 3, 1, c);
+    R(g, f.l, f.b - 2, 1, 3, c);
+    R(g, f.r - 2, f.b, 3, 1, c);
+    R(g, f.r, f.b - 2, 1, 3, c);
   }
 
   function startPlacing(m) {
@@ -1044,7 +1153,7 @@
     const st = standBy(gh);
     walkTo(st.x, () => {
       if (m.kind === "plant") {
-        send({ type: "plant", kind: m.itemKind || "flower", art: m.art, pot: m.pot, note: m.note, x: gh.x, y: gh.y });
+        send({ type: "plant", kind: m.itemKind || "flower", deco: m.deco || undefined, art: m.art, pot: m.pot, note: m.note, x: gh.x, y: gh.y });
       } else {
         send({ type: "relocate", id: m.id, x: gh.x, y: gh.y });
       }
@@ -1054,16 +1163,31 @@
   let lastTry = null;
 
   // ---------- hit testing ----------
-  const PROPS = [
-    { id: "seedbox", x: 40, y: 120, w: 22, h: 17 },
-    { id: "donut", x: 62, y: 127, w: 15, h: 10 },
-    { id: "pot", x: 76, y: 122, w: 20, h: 14 },
-    { id: "cat", x: 95, y: 123, w: 18, h: 14 },
-    { id: "board", x: 45, y: 74, w: 16, h: 20 },
-    { id: "bowl", x: 88, y: 51, w: 16, h: 16 },
-    { id: "lamp", x: 108, y: 50, w: 13, h: 8 },
-    { id: "poster", x: 64, y: 107, w: 12, h: 15 },
-  ];
+  // the parts of the built-in pieces that do something when clicked, where each piece first stood
+  const FIXTURE_PROPS = {
+    counter: [
+      { id: "seedbox", x: 40, y: 120, w: 22, h: 17 },
+      { id: "donut", x: 62, y: 127, w: 15, h: 10 },
+      { id: "pot", x: 76, y: 122, w: 20, h: 14 },
+      { id: "cat", x: 95, y: 123, w: 18, h: 14 },
+    ],
+    board: [{ id: "board", x: 45, y: 74, w: 16, h: 20 }],
+    tank: [{ id: "bowl", x: 88, y: 51, w: 16, h: 16 }],
+    pendant: [{ id: "lamp", x: 108, y: 50, w: 13, h: 8 }],
+    poster: [{ id: "poster", x: 64, y: 107, w: 12, h: 15 }],
+  };
+
+  // the owner arranging furniture: every piece opens its move / remove card instead of doing its trick
+  let arranging = false;
+  function setArranging(on) {
+    arranging = on;
+    $("#b-owner").classList.toggle("on", on);
+  }
+
+  function canMove(p) {
+    const mine = me && me.owner && p.owner === me.owner;
+    return !!mine || !!(me && me.isOwner && p.kind === "furniture");
+  }
 
   function hitTest(lx, ly) {
     const roofY = 31 - yOff;
@@ -1072,20 +1196,36 @@
       if (a.leaving) continue;
       if (lx >= a.x - 5 && lx <= a.x + 5 && ly >= a.y - 20 && ly <= a.y) return { kind: "avatar", a };
     }
+    // pots and small things first, so a pot on a window sill is picked before the window
     for (let i = shop.plants.length - 1; i >= 0; i--) {
       const p = shop.plants[i];
-      if (p.y - 16 < roofY) continue;
+      if (p.deco || p.y - 16 < roofY) continue;
       if (lx >= p.x - 6 && lx <= p.x + 6 && ly >= p.y - 23 && ly <= p.y + 1) return { kind: "plant", p };
     }
-    for (const pr of PROPS) {
-      if (lx >= pr.x && lx <= pr.x + pr.w && ly >= pr.y && ly <= pr.y + pr.h) return { kind: "prop", id: pr.id };
+    for (let i = shop.plants.length - 1; i >= 0; i--) {
+      const p = shop.plants[i];
+      if (!p.deco || !FIXTURE_ART[p.deco]) continue;
+      const b = boxOf(p);
+      const inside = lx >= b.l && lx < b.r && ly >= b.t && ly <= b.b;
+      if (arranging && me && me.isOwner) {
+        if (inside) return { kind: "plant", p };
+        continue;
+      }
+      const dx = p.x - FIXTURE_ART[p.deco].x0;
+      const dy = p.y - FIXTURE_ART[p.deco].y0;
+      for (const pr of FIXTURE_PROPS[p.deco] || []) {
+        const x = lx - dx;
+        const y = ly - dy;
+        if (x >= pr.x && x <= pr.x + pr.w && y >= pr.y && y <= pr.y + pr.h) return { kind: "prop", id: pr.id, p, dx, dy };
+      }
+      if (inside && canMove(p)) return { kind: "plant", p };
     }
     return null;
   }
 
   function inBuilding(lx, ly) {
     const roofY = 31 - yOff;
-    return lx >= 3 && lx <= 311 && ly >= roofY - 12 && ly <= GY + 1;
+    return lx >= 3 && lx <= W - 9 && ly >= roofY - 12 && ly <= GY + 1;
   }
 
   function toScene(clientX, clientY) {
@@ -1136,11 +1276,14 @@
     popFor = { kind: "plant", id: p.id };
     const mine = me && me.owner && p.owner === me.owner;
     const flower = (p.kind || "flower") === "flower";
+    const movable = canMove(p);
+    const removable = !!(me && me.isOwner && p.kind === "furniture");
+    const fixtureName = p.deco ? (templates.find((t) => t.key === p.deco) || {}).name || "" : "";
     pop.innerHTML = `
       <div class="pop-head">
         <div class="pop-art-slot"></div>
         <div class="pop-info">
-          ${p.handle
+          ${fixtureName ? `<b>${esc(fixtureName)}</b>${p.plantedBy ? `<br /><span class="muted">${esc(p.plantedBy)} 放的</span>` : ""}` : p.handle
             ? `<a class="who" href="https://x.com/${encodeURIComponent(p.handle)}" target="_blank" rel="noopener">
                 ${p.avatar ? `<img class="av" src="${esc(avatarSrc(p.avatar))}" alt="" />` : ""}
                 <span><b>${esc(p.plantedBy || p.handle)}</b><br /><span class="muted">@${esc(p.handle)}</span></span></a>`
@@ -1151,12 +1294,13 @@
         </div>
         <button class="x-btn" data-a="close" aria-label="关闭">×</button>
       </div>
-      ${flower || mine ? `<div class="row">
+      ${flower || movable ? `<div class="row">
         ${flower ? `<button class="cta ${p.status === "bloom" ? "light" : ""}" data-a="water">${ico("drop")} 浇水</button>` : ""}
         ${flower && p.status === "bloom" && !mine && !p.claimedBy ? `<button class="cta grow" data-a="claim">${ico("flower")} 认领</button>` : ""}
-        ${mine ? `<button class="cta light ${flower ? "icon" : ""}" data-a="move" aria-label="挪位置">↔</button>` : ""}
+        ${movable ? `<button class="cta light ${flower ? "icon" : "grow"}" data-a="move" aria-label="挪位置">↔</button>` : ""}
+        ${removable ? `<button class="cta light" data-a="remove">搬走</button>` : ""}
       </div>` : ""}`;
-    const art = miniCanvas(p.art, p.pot, p.status, p.kind);
+    const art = itemCanvas(p, 88, 88);
     art.className = "pop-art";
     pop.querySelector(".pop-art-slot").replaceWith(art);
     pop.onclick = (e) => {
@@ -1169,9 +1313,10 @@
       const st = standBy(cur);
       if (a === "water") walkTo(st.x, () => send({ type: "water", id: cur.id }), cur.x, st.y);
       else if (a === "claim") walkTo(st.x, () => send({ type: "claim", id: cur.id }), cur.x, st.y);
-      else if (a === "move") startPlacing({ kind: "move", itemKind: cur.kind || "flower", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status });
+      else if (a === "move") startPlacing({ kind: "move", itemKind: cur.kind || "flower", deco: cur.deco || "", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status });
+      else if (a === "remove") { send({ type: "remove", id: cur.id }); tone([440, 330], 0.05); }
     };
-    const c = toClient(p.x, p.y - 24);
+    const c = toClient(p.x, frameOf(p).t);
     placePanel(pop, c.x, c.y);
   }
 
@@ -1185,7 +1330,7 @@
     return `${ico("flower")} ${a} 认领了 ${t} 的花`;
   }
 
-  function openLedger() {
+  function openLedger(ax = 53, ay = 75) {
     closeEmotes();
     popFor = { kind: "ledger" };
     pop.innerHTML = `
@@ -1195,7 +1340,7 @@
       </div>
       <div class="ledger">${shop.ledger.map((e) => `<div>${ledgerLine(e)}</div>`).join("")}</div>`;
     pop.onclick = (e) => { if (e.target.closest("[data-a=close]")) closePop(); };
-    const c = toClient(53, 75);
+    const c = toClient(ax, ay);
     placePanel(pop, c.x, c.y);
   }
 
@@ -1267,9 +1412,13 @@
   const KINDS = ["flower", "jelly", "furniture"];
   const KIND_NAMES = { flower: "花", jelly: "水母", furniture: "家具" };
 
-  function ruleOf(kind) {
+  // what the owner saved; the owner themself can always add anything
+  function savedRule(kind) {
     const r = shop.config && shop.config[kind];
     return r || { on: true, draw: true, only: null };
+  }
+  function ruleOf(kind) {
+    return me && me.isOwner ? { on: true, draw: true, only: null } : savedRule(kind);
   }
   function presetsOf(kind) {
     const r = ruleOf(kind);
@@ -1280,7 +1429,7 @@
   }
 
   // ---------- add-something editor ----------
-  const ed = { kind: store.get("fs_kind", "flower"), art: null, color: 3, pot: 0, drawing: false, erase: false, preset: null };
+  const ed = { kind: store.get("fs_kind", "flower"), art: null, color: 3, pot: 0, drawing: false, erase: false, preset: null, deco: null };
 
   function openEditor() {
     closePop();
@@ -1294,10 +1443,13 @@
     const presets = presetsOf(kind);
     const artKey = kind === "flower" ? "fs_art" : "fs_art_" + kind;
     const last = store.get(artKey, null);
-    const lastOk = typeof last === "string" && last.length === ART_LEN && (draw || presets.some((t) => t.art === last));
-    const start = lastOk ? last : (presets[rand(presets.length)] || { art: "0".repeat(ART_LEN) }).art;
+    const artPresets = presets.filter((t) => !t.fixture);
+    const lastOk = typeof last === "string" && last.length === ART_LEN && (draw || artPresets.some((t) => t.art === last));
+    const start = lastOk ? last : (artPresets[rand(artPresets.length)] || { art: "0".repeat(ART_LEN) }).art;
     ed.art = start.split("");
-    ed.preset = (presets.find((t) => t.art === start) || {}).key || null;
+    // a built-in piece (window, tank, ...) is placed as it is, never drawn on
+    ed.deco = !lastOk && !artPresets.length && !draw && presets[0] ? presets[0].key : null;
+    ed.preset = ed.deco || (artPresets.find((t) => t.art === start) || {}).key || null;
     const rows = kind === "flower" ? ART_H + 7 : ART_H;
     editor.innerHTML = `
       ${kinds.length > 1 ? `<div class="ed-kinds">${kinds.map((k) =>
@@ -1325,19 +1477,33 @@
 
     const tpl = editor.querySelector("#ed-tpl");
     const blank = { key: "", art: "0".repeat(ART_LEN) };
-    for (const t of draw ? [...presets, blank] : presets) {
+    const markSel = () => tpl.querySelectorAll("button").forEach((x) => x.classList.toggle("sel",
+      x.dataset.fx ? x.dataset.key === ed.deco : !draw && !ed.deco && x.dataset.key === (ed.preset || "")));
+    for (const t of draw ? [...artPresets, blank, ...presets.filter((t) => t.fixture)] : presets) {
       const b = document.createElement("button");
       b.title = t.name || "";
-      if (!draw && t.key === ed.preset) b.classList.add("sel");
-      b.appendChild(miniCanvas(t.art, ed.pot, "bloom", kind));
+      b.dataset.key = t.key;
+      if (t.fixture) {
+        b.dataset.fx = "1";
+        b.className = "fx";
+        b.appendChild(fixtureCanvas(t.key, 44, 44));
+      } else {
+        b.appendChild(miniCanvas(t.art, ed.pot, "bloom", kind));
+      }
       b.onclick = () => {
-        ed.art = t.art.split("");
+        if (t.fixture) {
+          ed.deco = t.key;
+        } else {
+          ed.deco = null;
+          ed.art = t.art.split("");
+        }
         ed.preset = t.key || null;
-        tpl.querySelectorAll("button").forEach((x) => x.classList.toggle("sel", !draw && x === b));
+        markSel();
         renderGrid();
       };
       tpl.appendChild(b);
     }
+    markSel();
 
     const pal = editor.querySelector("#ed-pal");
     for (let i = 0; pal && i < 16; i++) {
@@ -1380,6 +1546,7 @@
       const row = Math.floor(((e.clientY - r.top) / r.height) * rows);
       if (c < 0 || c >= ART_W || row < 0 || row >= ART_H) return;
       const v = (ed.erase ? 0 : ed.color).toString(16);
+      if (ed.deco) { ed.deco = null; markSel(); renderGrid(); }
       if (ed.art[row * ART_W + c] !== v) {
         ed.art[row * ART_W + c] = v;
         renderGrid();
@@ -1399,6 +1566,14 @@
 
     editor.querySelector("#ed-cancel").onclick = closeEditor;
     editor.querySelector("#ed-place").onclick = () => {
+      if (ed.deco) {
+        const note = editor.querySelector("#ed-note").value.trim();
+        setName(editor.querySelector("#ed-name").value.trim());
+        const deco = ed.deco;
+        closeEditor();
+        startPlacing({ kind: "plant", itemKind: "furniture", deco, art: "", pot: 0, note });
+        return;
+      }
       const art = ed.art.join("");
       const filled = ed.art.filter((v) => v !== "0").length;
       if (filled < 3) {
@@ -1439,7 +1614,7 @@
     if (mode) stopPlacing();
     const cfg = {};
     for (const k of KINDS) {
-      const r = ruleOf(k);
+      const r = savedRule(k);
       const keys = templates.filter((t) => (t.kind || "flower") === k).map((t) => t.key);
       cfg[k] = { on: r.on, draw: r.draw, only: new Set(r.only || keys), keys };
     }
@@ -1454,6 +1629,7 @@
             <output></output>
             <button class="tog" data-d="1" aria-label="${label}增加">+</button>
           </span>`).join("")}
+        <button class="tog" id="own-arrange">摆家具</button>
       </div>
       ${KINDS.map((k) => `
         <div class="own-kind" data-kind="${k}">
@@ -1508,12 +1684,14 @@
         b.title = t.name || "";
         b.dataset.key = t.key;
         b.setAttribute("aria-label", t.name || t.key);
-        b.appendChild(miniCanvas(t.art, 0, "bloom", k));
+        if (t.fixture) b.className = "fx";
+        b.appendChild(t.fixture ? fixtureCanvas(t.key, 44, 44) : miniCanvas(t.art, 0, "bloom", k));
         b.onclick = () => { c.only.has(t.key) ? c.only.delete(t.key) : c.only.add(t.key); sync(); };
         tpl.appendChild(b);
       }
     }
     sync();
+    editor.querySelector("#own-arrange").onclick = () => { closeEditor(); setArranging(true); };
     editor.querySelector("#own-cancel").onclick = closeEditor;
     editor.querySelector("#own-save").onclick = () => {
       const out = { house };
@@ -1686,6 +1864,12 @@
         ctx.fillStyle = (r + c) % 2 ? "#f4f1ec" : "#fbfaf7";
         ctx.fillRect(c * cell, r * cell, cell, cell);
       }
+    }
+    if (ed.deco) {
+      const f = fixtureCanvas(ed.deco);
+      const z = Math.max(1, Math.floor(Math.min(grid.width / f.width, grid.height / f.height)));
+      ctx.drawImage(f, (grid.width - f.width * z) >> 1, grid.height - f.height * z, f.width * z, f.height * z);
+      return;
     }
     const art = ed.art.join("");
     if (ed.kind === "flower") {
@@ -1972,6 +2156,8 @@
         store.set("fs_sill", sill);
         renderSill();
       }
+    } else if (ev.kind === "remove" && spot) {
+      burst(spot.x, spot.y - 8, ["#c9c3b8", "#ffffff"], 12);
     } else if (ev.kind === "relocate" && spot) {
       if (actor) actor.carry = null; // set down
       burst(spot.x, spot.y - 12, ["#ffd166", "#ffffff"], 10);
@@ -2078,7 +2264,7 @@
     if (d.moved) return;
     const { lx, ly } = toScene(e.clientX, e.clientY);
     if (d.onGhost) { placeHere(); return; }
-    const gh = snap(lx, ly, mode.id, mode.itemKind);
+    const gh = snap(lx, ly, mode.id, modeItem());
     if (gh) mode.ghost = gh;
     else if (!inBuilding(lx, ly)) stopPlacing();
   });
@@ -2097,12 +2283,12 @@
     if (drag && mode) {
       if (!drag.moved && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 8) return;
       drag.moved = true;
-      const gh = snap(lx + drag.dx, ly + drag.dy, mode.id, mode.itemKind);
+      const gh = snap(lx + drag.dx, ly + drag.dy, mode.id, modeItem());
       if (gh) mode.ghost = gh;
       return;
     }
     if (mode) {
-      if (e.pointerType === "mouse") mode.ghost = snap(lx, ly, mode.id, mode.itemKind);
+      if (e.pointerType === "mouse") mode.ghost = snap(lx, ly, mode.id, modeItem());
       cv.style.cursor = mode.ghost ? "none" : "default";
       return;
     }
@@ -2124,7 +2310,7 @@
     const { lx, ly } = toScene(e.clientX, e.clientY);
 
     if (mode) {
-      const gh = snap(lx, ly, mode.id, mode.itemKind);
+      const gh = snap(lx, ly, mode.id, modeItem());
       if (!gh) { if (!inBuilding(lx, ly)) stopPlacing(); return; }
       mode.ghost = gh;
       placeHere();
@@ -2172,22 +2358,22 @@
       case "donut":
         if (donutBites < 3) {
           donutBites++;
-          burst(70, 126, ["#ff8fab", "#d9a066"], 6, 0.6, 0.6, 0.05);
+          burst(70 + hit.dx, 126 + hit.dy, ["#ff8fab", "#d9a066"], 6, 0.6, 0.6, 0.05);
           tone([440 + donutBites * 110], 0.05);
           if (donutBites >= 3) donutBackAt = now + 4000;
         }
         break;
       case "cat":
         catAwakeUntil = now + 3000;
-        icon("heart", 99, 116);
+        icon("heart", 99 + hit.dx, 116 + hit.dy);
         tone([659, 784, 987]);
         break;
       case "board":
-        openLedger();
+        openLedger(53 + hit.dx, 75 + hit.dy);
         break;
       case "bowl":
         jellyKick = now + 600;
-        burst(96, 56, ["#ffffff", "#c7e8f1"], 5, 0.3, 0.5, -0.005);
+        burst(96 + hit.dx, 56 + hit.dy, ["#ffffff", "#c7e8f1"], 5, 0.3, 0.5, -0.005);
         tone([988, 1319], 0.05, 0.012);
         break;
       case "lamp":
@@ -2224,6 +2410,7 @@
     if (e.key === "Escape") {
       if (editor.classList.contains("open")) closeEditor();
       else if (mode) stopPlacing();
+      else if (arranging) setArranging(false);
       closePop();
       closeEmotes();
     }
@@ -2234,7 +2421,8 @@
     else openEditor();
   };
   $("#b-owner").onclick = () => {
-    if (editor.dataset.for === "owner") closeEditor();
+    if (arranging) { setArranging(false); closePop(); }
+    else if (editor.dataset.for === "owner") closeEditor();
     else openOwnerPanel();
   };
   // owner's key icon
@@ -2452,7 +2640,11 @@
       const ceil = k === topStory ? roofY : fy - STORY_H + 3;
       glow(lampX, ceil, ceil, fy, [8, 18, 30, 44, 60]);
     }
-    if (lampOn) glow(114, 56, (topStory >= 2 ? 36 : roofY), 102, [8, 18, 30]);
+    const pendants = shop.plants.filter((p) => p.deco === "pendant");
+    for (const p of lampOn ? pendants : []) {
+      const k = storyOf(p.y);
+      glow(p.x, p.y - 1, ceilingOf(k), FLOOR_Y - k * STORY_H, [8, 18, 30]);
+    }
     g.restore();
     // the ceiling lamps themselves stay bright
     for (let k = 0; k <= topStory; k++) {
@@ -2462,7 +2654,7 @@
       R(g, lampX - 4, ceil + 1, 9, 2, "#fff3b0");
       R(g, lampX - 2, ceil + 1, 5, 1, "#ffffff");
     }
-    if (lampOn) R(g, 113, 56, 3, 1, "#fff3b0");
+    for (const p of lampOn ? pendants : []) R(g, p.x - 1, p.y - 1, 3, 1, "#fff3b0");
   }
 
   function setNight(on) {
@@ -2488,16 +2680,16 @@
     const roofY = 31 - yOff;
     const order = shop.plants
       .filter((p) => p.y - 16 >= roofY)
-      .sort((a, b) => a.y - b.y || a.x - b.x);
-    for (const p of order) if ((p.kind || "flower") === "flower") shelfUnder(p.x, p.y);
+      .sort((a, b) => !!b.deco - !!a.deco || a.y - b.y || a.x - b.x); // built-in pieces behind the rest
+    for (const p of order) shelfUnder(p);
     for (const p of order) {
       if (mode && mode.kind === "move" && mode.id === p.id) g.globalAlpha = 0.3;
       drawItem(g, p, p.y, now, false);
-      drawBadge(p.x, p.y, p.avatar);
+      drawBadge(p, p.y, p.avatar);
       g.globalAlpha = 1;
       const hov = hover && hover.kind === "plant" && hover.p.id === p.id;
       const sel = popFor && popFor.kind === "plant" && popFor.id === p.id;
-      if (hov || sel) brackets(p.x, p.y, sel ? RED : INK);
+      if (hov || sel) brackets(frameOf(p), sel ? RED : INK);
     }
 
     for (const a of avatars.values()) drawAvatar(a, now);

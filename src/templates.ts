@@ -335,7 +335,27 @@ function normalize(rows: string[]): string {
   return padded.join("");
 }
 
-export const TEMPLATES = RAW.map((t) => ({ key: t.key, name: t.name, kind: t.kind ?? "flower", art: normalize(t.rows) }));
+// The shop's built-in pieces. They are furniture like any other: the owner can move or remove them,
+// add more, and choose whether visitors may place them. The client draws them (FIXTURE_ART in public/app.js).
+// A piece's (x, y) is the centre of its bottom edge; its box is w wide, h tall, plus `below` under y.
+// mount: floor | wall | ceiling | sill (a floor or a window's sill). Keep in step with FIXTURES in public/app.js.
+export type Mount = "floor" | "wall" | "ceiling" | "sill";
+export const FIXTURES: Record<string, { name: string; w: number; h: number; below?: number; mount: Mount }> = {
+  counter: { name: "柜台", w: 78, h: 50, mount: "floor" },
+  window: { name: "窗户", w: 67, h: 29, below: 3, mount: "wall" },
+  tank: { name: "水母缸", w: 15, h: 14, mount: "sill" },
+  board: { name: "留言板", w: 16, h: 20, mount: "wall" },
+  clock: { name: "挂钟", w: 13, h: 13, mount: "wall" },
+  poster: { name: "海报", w: 12, h: 15, mount: "wall" },
+  pendant: { name: "吊灯", w: 11, h: 21, mount: "ceiling" },
+  vine: { name: "吊兰", w: 10, h: 19, mount: "ceiling" },
+};
+export const isFixture = (key: unknown): key is string => typeof key === "string" && Object.hasOwn(FIXTURES, key);
+
+export const TEMPLATES: Array<{ key: string; name: string; kind: Kind; art: string; fixture?: true }> = [
+  ...RAW.map((t) => ({ key: t.key, name: t.name, kind: t.kind ?? ("flower" as Kind), art: normalize(t.rows) })),
+  ...Object.entries(FIXTURES).map(([key, f]) => ({ key, name: f.name, kind: "furniture" as Kind, art: "", fixture: true as const })),
+];
 
 export function templateArt(key: string): string {
   return (TEMPLATES.find((t) => t.key === key) ?? TEMPLATES[0]).art;
