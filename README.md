@@ -1,6 +1,6 @@
 # 花铺 · pixel flower shop
 
-A tiny shared pixel-art flower shop. Everyone who opens the page walks around the same eight-storey building in real time. Visitors can:
+A tiny shared pixel-art flower shop. Everyone who opens the page walks around the same multi-storey building in real time. Visitors can:
 
 - plant a seed (or draw their own flower), water other people's pots, and claim a flower once it blooms
 - carry a claimed flower and set it down anywhere in the building
@@ -27,17 +27,27 @@ What lives where:
 - **Server (Durable Object SQLite):** pots, the activity ledger, and the characters of signed-in X users.
 - **Browser (`localStorage`):** a guest's id, name, look, drawn character, last position, claimed-flower shelf, and night-mode preference.
 
-## Owner settings: what visitors can add
+## Owner settings: house size and what visitors can add
 
-Set `OWNER_X` to one or more X handles, separated by commas, without the `@`. When one of those accounts signs in with X, a key button appears next to the other buttons. It opens a panel where the owner chooses, for flowers, jellyfish and furniture:
+Set `OWNER_X` to one or more X handles, separated by commas, without the `@`. When one of those accounts signs in with X, a key button appears next to the other buttons. It opens a panel where the owner sets:
 
-- whether visitors can add that kind at all
-- which presets are allowed (click a preset to toggle it)
-- whether visitors may draw their own (自己画) instead of picking a preset
+- the size of the house: 2 to 12 floors (楼层), and 200 to 480 scene pixels wide (宽度) in steps of 20. The default is 8 floors, 320 wide.
+- for flowers, jellyfish and furniture:
+  - whether visitors can add that kind at all
+  - which presets are allowed (click a preset to toggle it)
+  - whether visitors may draw their own (自己画) instead of picking a preset
 
 The server enforces these settings, and changes reach everyone in the shop straight away. They're stored in the shop's Durable Object, so they survive deploys. With no settings saved, everything is allowed.
 
-`OWNER_X` only works when X sign-in is set up (see below). Put it in `vars` in `wrangler.jsonc` (or your `wrangler.local.jsonc`), or set the `OWNER_X` repository variable for the GitHub Actions deploy.
+When the house gets smaller, items that no longer fit stay saved but are hidden; they come back if the house grows again. Anyone standing outside the new walls is moved back inside.
+
+`OWNER_X` only works when X sign-in is set up (see below). It is an environment variable on the worker, not part of the config files. Set it once, either in the Cloudflare dashboard (Workers → `pixel-flower-shop` → Settings → Variables and Secrets) or from the command line:
+
+```bash
+npx wrangler secret put OWNER_X
+```
+
+`wrangler.jsonc` has `"keep_vars": true`, so later deploys (local or from GitHub Actions) leave it in place.
 
 To add a preset, add an entry to `RAW` in `src/templates.ts` with `kind: "jelly"` or `kind: "furniture"` (no `kind` means a flower). Each design is 11 columns by up to 15 rows, one palette digit per pixel. The palette is `PAL` in `public/app.js`, and `0` is transparent.
 
@@ -81,7 +91,6 @@ npx wrangler deploy -c wrangler.local.jsonc
 | Secret | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account id |
 | Variable (optional) | `SHOP_ID` | Durable Object name to serve; set it to keep an existing shop's data |
 | Variable (optional) | `SHOP_DOMAIN` | Custom domain to attach, e.g. `flowers.example.com` |
-| Variable (optional) | `OWNER_X` | X handles that get the owner settings, e.g. `alice,bob` |
 
 ## X (Twitter) sign-in (optional)
 

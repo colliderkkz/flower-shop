@@ -69,9 +69,12 @@
     }
 
     :root {
-      /* the whole eight-storey building, 320 x 604 scene pixels; px per scene pixel = --shell-w / 320.
+      /* the whole building, --scene-w x --scene-h scene pixels (the owner sets the house size; app.js
+         updates both); px per scene pixel = --shell-w / --scene-w.
          it always fits the screen: phones by width, desktops by height with white page around it */
-      --shell-w: min(100vw, calc((100dvh - 24px) * 320 / 604));
+      --scene-w: 320;
+      --scene-h: 604;
+      --shell-w: min(100vw, calc((100dvh - 24px) * var(--scene-w) / var(--scene-h)));
       --fs: 12px;
     }
 
@@ -92,7 +95,7 @@
     #shell {
       position: relative;
       width: var(--shell-w);
-      aspect-ratio: 320 / 604;
+      aspect-ratio: var(--scene-w) / var(--scene-h);
       flex: 0 0 auto;
       /* sits on the bottom of the screen; white sky above when the screen is taller */
       margin-top: auto;
@@ -104,8 +107,8 @@
       position: absolute;
       left: -100vw;
       right: -100vw;
-      bottom: calc(11 * var(--shell-w) / 320);
-      height: calc(var(--shell-w) / 320);
+      bottom: calc(11 * var(--shell-w) / var(--scene-w));
+      height: calc(var(--shell-w) / var(--scene-w));
       background: var(--ink);
       pointer-events: none;
     }
@@ -271,6 +274,9 @@
     .ed-tpl button:disabled { cursor: default; }
     .own-kind { margin-bottom: 4px; }
     .own-kind.dim .ed-tpl { opacity: 0.4; }
+    .own-house { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-bottom: 10px; }
+    .own-house .step { display: flex; align-items: center; gap: 4px; }
+    .own-house output { min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
     #ed-grid.fixed { cursor: default; }
     #ed-grid { width: 176px; height: 352px; image-rendering: pixelated; cursor: crosshair; touch-action: none; border: 1px solid var(--ink); flex: 0 0 auto; }
     #ch-grid { width: 208px; height: 320px; image-rendering: pixelated; cursor: crosshair; touch-action: none; border: 1px solid var(--ink); flex: 0 0 auto; }

@@ -71,20 +71,25 @@ interface Peer {
 // Pots go anywhere on the walls or floors of the multi-story shop.
 // (x, y) is the centre of the pot's bottom edge in scene pixels, with 1F ground at FLOOR_Y = 172
 // and each story rising by STORY_H = 70 px (1F: 172, 2F: 102, 3F: 32, 4F: -38, ...).
+// The owner sets the house size: `stories` floors, `width` scene pixels wide (the right wall moves).
 // Keep this block identical to the one in public/app.js.
-const WALL = { x0: 25, x1: 295 };
 const FLOOR_Y = 172;
 const STORY_H = 70;
-const MAX_STORIES = 8;
 const POT_W = 12;
 const POT_H = 29;
 const MAX_PLANTS = 80;
+interface House {
+  stories: number;
+  width: number;
+}
+const HOUSE = { stories: 8, width: 320, minStories: 2, maxStories: 12, minWidth: 200, maxWidth: 480 };
+const wallX1 = (h: House) => h.width - 25;
 
 // flowers go on floors, sills and wall shelves; furniture stands on floors; jellyfish float in the air
-function spotAllowed(x: number, y: number, kind: Kind = "flower"): boolean {
-  if (x < WALL.x0 || x > WALL.x1 || y > FLOOR_Y) return false;
+function spotAllowed(x: number, y: number, kind: Kind, house: House): boolean {
+  if (x < 25 || x > wallX1(house) || y > FLOOR_Y) return false;
   const k = Math.floor((FLOOR_Y - y) / STORY_H);
-  if (k < 0 || k >= MAX_STORIES) return false;
+  if (k < 0 || k >= house.stories) return false;
   const fy = FLOOR_Y - k * STORY_H;
   const d = fy - y; // height of the item's bottom above story k's floor
   const onFloor = d === 0 && (k === 0 || x < 112 || x > 134);
@@ -110,7 +115,7 @@ function spotAllowed(x: number, y: number, kind: Kind = "flower"): boolean {
           [91, 73, 13, 13], // 2F clock
           [108, 32, 14, 24], // 2F red lamp
           [152, 32, 12, 18], // 2F hanging pothos
-          [238, 32, 12, 18],
+          ...(house.width - 30 > 242 ? [[238, 32, 12, 18] as [number, number, number, number]] : []), // second vine
         ]
       : [
           [43, fy - 65, 63, 32], // upper floor window
@@ -123,7 +128,14 @@ function spotAllowed(x: number, y: number, kind: Kind = "flower"): boolean {
 }
 const STAGE_MS = 30_000;
 const FLOOR_X0 = 24;
-const FLOOR_X1 = 298;
+const floorX1 = (h: House) => h.width - 22;
+
+// people stand on a floor inside the house
+function clampPeer(peer: Peer, house: House) {
+  peer.x = Math.round(Math.min(floorX1(house), Math.max(FLOOR_X0, peer.x)));
+  const y = Math.min(FLOOR_Y, Math.max(FLOOR_Y - (house.stories - 1) * STORY_H, Math.round(peer.y)));
+  peer.y = FLOOR_Y - Math.round((FLOOR_Y - y) / STORY_H) * STORY_H;
+}
 const ART_RE = /^[0-9a-f]+$/;
 
 function cleanText(input: unknown, fallback: string, maxLen: number): string {
@@ -156,11 +168,23 @@ interface KindRule {
   draw: boolean; // visitors may draw their own instead of picking a preset
   only: string[] | null; // allowed presets; null = every preset
 }
-type ShopConfig = Record<Kind, KindRule>;
+type ShopConfig = Record<Kind, KindRule> & { house: House };
+
+function cleanHouse(input: unknown): House {
+  const h = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const pick = (v: unknown, min: number, max: number, def: number, step: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n / step) * step)) : def;
+  };
+  return {
+    stories: pick(h.stories, HOUSE.minStories, HOUSE.maxStories, HOUSE.stories, 1),
+    width: pick(h.width, HOUSE.minWidth, HOUSE.maxWidth, HOUSE.width, 10),
+  };
+}
 
 function cleanConfig(input: unknown): ShopConfig {
   const src = (input && typeof input === "object" ? input : {}) as Record<string, Partial<KindRule>>;
-  const out = {} as ShopConfig;
+  const out = { house: cleanHouse((src as Record<string, unknown>).house) } as ShopConfig;
   for (const kind of KINDS) {
     const r = src[kind] && typeof src[kind] === "object" ? src[kind] : {};
     const keys = TEMPLATES.filter((t) => t.kind === kind).map((t) => t.key);
@@ -392,7 +416,7 @@ export class FlowerShopDO extends DurableObject<Env> {
   private resolveSpot(xIn: unknown, yIn: unknown, kind: Kind, ignoreId = -1): { x: number; y: number } | null {
     const x = Number(xIn);
     const y = Number(yIn);
-    if (!Number.isInteger(x) || !Number.isInteger(y) || !spotAllowed(x, y, kind)) return null;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !spotAllowed(x, y, kind, this.readConfig().house)) return null;
     const clash = this.sql<{ cnt: number }>(
       "SELECT COUNT(*) AS cnt FROM plants WHERE ABS(x - ?) < ? AND ABS(y - ?) < ? AND id != ?",
       x, POT_W, y, POT_H, ignoreId
@@ -586,9 +610,8 @@ export class FlowerShopDO extends DurableObject<Env> {
         const hx = Number(data.x);
         const hy = Number(data.y);
         if (Number.isFinite(hx) && Number.isFinite(hy)) {
-          peer.x = Math.round(Math.min(FLOOR_X1, Math.max(FLOOR_X0, hx)));
-          peer.y = Math.min(FLOOR_Y, Math.max(FLOOR_Y - (MAX_STORIES - 1) * STORY_H, Math.round(hy)));
-          peer.y = FLOOR_Y - Math.round((FLOOR_Y - peer.y) / STORY_H) * STORY_H;
+          peer.x = hx;
+          peer.y = hy;
         }
         // signed in: the character lives with the X account, so every device shows the same one
         let synced = false;
@@ -609,6 +632,7 @@ export class FlowerShopDO extends DurableObject<Env> {
           }
           synced = true;
         }
+        clampPeer(peer, this.readConfig().house);
         peer.ready = true;
         ws.serializeAttachment(peer);
         this.advanceGrowth();
@@ -659,10 +683,11 @@ export class FlowerShopDO extends DurableObject<Env> {
       case "move": {
         const x = Number(data.x);
         if (!Number.isFinite(x)) return;
-        peer.x = Math.round(Math.min(FLOOR_X1, Math.max(FLOOR_X0, x)));
+        const house = this.readConfig().house;
+        peer.x = Math.round(Math.min(floorX1(house), Math.max(FLOOR_X0, x)));
         if (Number.isFinite(Number(data.y))) {
           const y = Math.round(Number(data.y));
-          peer.y = Math.min(FLOOR_Y, Math.max(FLOOR_Y - (MAX_STORIES - 1) * STORY_H, y));
+          peer.y = Math.min(FLOOR_Y, Math.max(FLOOR_Y - (house.stories - 1) * STORY_H, y));
         }
         ws.serializeAttachment(peer);
         this.broadcast({ type: "move", sid: peer.sid, x: peer.x, y: peer.y ?? FLOOR_Y }, ws);
@@ -711,6 +736,16 @@ export class FlowerShopDO extends DurableObject<Env> {
         const config = cleanConfig(data.config);
         this.sql("INSERT OR REPLACE INTO settings (key, val) VALUES ('config', ?)", JSON.stringify(config));
         this.broadcast({ type: "state", state: this.readState() });
+        // a smaller house moves anyone left outside it back in
+        for (const s of this.ctx.getWebSockets()) {
+          const o = s.deserializeAttachment() as Peer | null;
+          if (!o || !o.ready) continue;
+          const { x, y } = o;
+          clampPeer(o, config.house);
+          if (o.x === x && o.y === y) continue;
+          s.serializeAttachment(o);
+          this.broadcast({ type: "move", sid: o.sid, x: o.x, y: o.y });
+        }
         return;
       }
       case "ping":

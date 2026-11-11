@@ -2,7 +2,7 @@
   "use strict";
 
   // ---------- constants ----------
-  const W = 320;
+  let W = 320; // house width, set by the owner (config.house.width)
   let H = 184;
   let yOff = 0; // screenY = y + yOff; 1F ground is always GY = 172 (screenY = H - 12)
   let topStory = 1; // 0 = 1F, 1 = 2F, 2 = 3F, ...
@@ -14,11 +14,11 @@
   const RED = "#e60012";
   const WALL_COL = "#fbf7f0";
   // Pots go anywhere on the walls or floors of the multi-story shop.
-  // Keep this block identical to the one in src/index.ts.
+  // Keep this block identical to the one in src/index.ts. setHouse() moves the right wall and the roof.
   const WALL = { x0: 25, x1: 295 };
   const FLOOR_Y = 172;
   const STORY_H = 70;
-  const MAX_STORIES = 8;
+  let MAX_STORIES = 8;
   const STAIR_X = 123;
   const POT_W = 12;
   const POT_H = 29;
@@ -51,7 +51,7 @@
             [91, 73, 13, 13],
             [108, 32, 14, 24],
             [152, 32, 12, 18],
-            [238, 32, 12, 18],
+            ...(W - 30 > 242 ? [[238, 32, 12, 18]] : []), // second vine, only in a wide enough house
           ]
         : [
             [43, fy - 65, 63, 32],
@@ -71,7 +71,27 @@
     return FLOOR_Y - storyOf(y) * STORY_H;
   }
   const FLOOR_X0 = 24;
-  const FLOOR_X1 = 298;
+  let FLOOR_X1 = 298;
+
+  // the owner's house size: the right wall sits at W - 18, the roof spans 10 .. W - 10
+  function setHouse(h) {
+    const stories = h && Number.isInteger(h.stories) ? h.stories : 8;
+    const width = h && Number.isInteger(h.width) ? h.width : 320;
+    if (stories === MAX_STORIES && width === W) return false;
+    MAX_STORIES = stories;
+    W = width;
+    WALL.x1 = W - 25;
+    FLOOR_X1 = W - 22;
+    const root = document.documentElement.style;
+    root.setProperty("--scene-w", String(W));
+    root.setProperty("--scene-h", String(12 + MAX_STORIES * STORY_H + 32));
+    return true;
+  }
+
+  // items outside a shrunken house stay saved but out of sight
+  function inHouse(p) {
+    return p.x <= WALL.x1 && Math.floor((FLOOR_Y - p.y) / STORY_H) < MAX_STORIES;
+  }
   const WALK_SPEED = 0.11; // scene px per ms
 
   // palette index -> colour (index 0 is transparent)
@@ -402,22 +422,23 @@
     R(g, 7, 116, 5, 8, skyCol);
     R(g, 12, 142, 2, 2, "#e6b84a");
 
-    // back wall + 1F wainscot
-    R(g, 18, roofY, 284, GY - roofY, WALL_COL);
-    R(g, 18, 152, 284, 20, "#efe3cf");
-    R(g, 18, 151, 284, 1, "#d9c6a8");
-    for (let x = 26; x < 302; x += 10) R(g, x, 152, 1, 20, "#e3d4bc");
+    // back wall + 1F wainscot (the right wall stands at RW = W - 18)
+    const RW = W - 18;
+    R(g, 18, roofY, RW - 18, GY - roofY, WALL_COL);
+    R(g, 18, 152, RW - 18, 20, "#efe3cf");
+    R(g, 18, 151, RW - 18, 1, "#d9c6a8");
+    for (let x = 26; x < RW; x += 10) R(g, x, 152, 1, 20, "#e3d4bc");
 
     // exterior walls, ceiling, roof
     R(g, 15, roofY, 3, 107 - roofY, INK);
-    R(g, 302, roofY, 3, GY - roofY, INK);
-    R(g, 12, roofY - 2, 296, 2, INK);
-    R(g, 10, roofY - 11, 300, 1, INK);
-    R(g, 10, roofY - 10, 300, 8, "#d7263d");
-    for (let x = 14; x < 308; x += 6) R(g, x, roofY - 10, 1, 8, "#b71c32");
-    R(g, 10, roofY - 6, 300, 1, "#b71c32");
+    R(g, RW, roofY, 3, GY - roofY, INK);
+    R(g, 12, roofY - 2, W - 24, 2, INK);
+    R(g, 10, roofY - 11, W - 20, 1, INK);
+    R(g, 10, roofY - 10, W - 20, 8, "#d7263d");
+    for (let x = 14; x < W - 12; x += 6) R(g, x, roofY - 10, 1, 8, "#b71c32");
+    R(g, 10, roofY - 6, W - 20, 1, "#b71c32");
     R(g, 10, roofY - 11, 1, 9, INK);
-    R(g, 309, roofY - 11, 1, 9, INK);
+    R(g, W - 11, roofY - 11, 1, 9, INK);
 
     R(g, 177, roofY - 29, 1, 1, "#ff6b6b");
     R(g, 186, roofY - 29, 1, 1, "#ff6b6b");
@@ -429,9 +450,9 @@
       R(g, 18, fy, 99, 1, INK);
       R(g, 18, fy + 1, 99, 2, "#b07a4a");
       R(g, 18, fy + 3, 99, 1, INK);
-      R(g, 129, fy, 173, 1, INK);
-      R(g, 129, fy + 1, 173, 2, "#b07a4a");
-      R(g, 129, fy + 3, 173, 1, INK);
+      R(g, 129, fy, RW - 129, 1, INK);
+      R(g, 129, fy + 1, RW - 129, 2, "#b07a4a");
+      R(g, 129, fy + 3, RW - 129, 1, INK);
       // wooden balustrade post by the stair landing
       R(g, 130, fy - 7, 2, 7, "#8a5a32");
       R(g, 129, fy - 8, 4, 2, "#d4a373");
@@ -502,7 +523,7 @@
 
     // 2F ceiling vines & pendant lamp
     const ceil2F = topStory >= 2 ? 36 : roofY;
-    for (const hx of [156, 242]) drawHangingVine(hx, ceil2F, now);
+    for (const hx of [156, 242]) if (hx < RW - 12) drawHangingVine(hx, ceil2F, now);
     R(g, 114, ceil2F, 1, 52 - ceil2F, INK);
     R(g, 109, 52, 11, 4, INK);
     R(g, 110, 52, 9, 3, RED);
@@ -1422,7 +1443,18 @@
       const keys = templates.filter((t) => (t.kind || "flower") === k).map((t) => t.key);
       cfg[k] = { on: r.on, draw: r.draw, only: new Set(r.only || keys), keys };
     }
+    // house size: same limits as cleanHouse() in src/index.ts
+    const house = { stories: MAX_STORIES, width: W };
+    const HOUSE_STEPS = { stories: [2, 12, 1], width: [200, 480, 20] };
     editor.innerHTML = `
+      <div class="own-house">
+        ${[["stories", "楼层"], ["width", "宽度"]].map(([key, label]) => `
+          <span class="step" data-h="${key}">${label}
+            <button class="tog" data-d="-1" aria-label="${label}减少">−</button>
+            <output></output>
+            <button class="tog" data-d="1" aria-label="${label}增加">+</button>
+          </span>`).join("")}
+      </div>
       ${KINDS.map((k) => `
         <div class="own-kind" data-kind="${k}">
           <div class="ed-kinds">
@@ -1447,7 +1479,24 @@
         });
         el.classList.toggle("dim", !c.on);
       }
+      for (const el of editor.querySelectorAll(".own-house .step")) {
+        const key = el.dataset.h;
+        const [min, max] = HOUSE_STEPS[key];
+        el.querySelector("output").textContent = key === "stories" ? `${house[key]}层` : house[key];
+        el.querySelector("[data-d='-1']").disabled = house[key] <= min;
+        el.querySelector("[data-d='1']").disabled = house[key] >= max;
+      }
     };
+    for (const el of editor.querySelectorAll(".own-house .step")) {
+      const key = el.dataset.h;
+      const [min, max, step] = HOUSE_STEPS[key];
+      for (const b of el.querySelectorAll("button")) {
+        b.onclick = () => {
+          house[key] = Math.min(max, Math.max(min, house[key] + Number(b.dataset.d) * step));
+          sync();
+        };
+      }
+    }
     for (const el of editor.querySelectorAll(".own-kind")) {
       const k = el.dataset.kind;
       const c = cfg[k];
@@ -1467,7 +1516,7 @@
     sync();
     editor.querySelector("#own-cancel").onclick = closeEditor;
     editor.querySelector("#own-save").onclick = () => {
-      const out = {};
+      const out = { house };
       for (const k of KINDS) {
         const c = cfg[k];
         // everything ticked means every preset, including ones added later
@@ -1864,7 +1913,8 @@
   function applyState(s) {
     if (!s || !Array.isArray(s.plants)) return;
     const cfgBefore = JSON.stringify(shop.config || null);
-    shop = s;
+    setHouse(s.config && s.config.house);
+    shop = { ...s, plants: s.plants.filter(inHouse) };
     if (JSON.stringify(shop.config || null) !== cfgBefore) {
       $("#b-plant").hidden = !addableKinds().length;
       if (editor.dataset.for === "add") { if (addableKinds().length) openEditor(); else closeEditor(); }
@@ -2385,7 +2435,7 @@
     const glow = (cx, cy, top, bottom, radii) => {
       g.save();
       g.beginPath();
-      g.rect(18, top, 284, bottom - top);
+      g.rect(18, top, W - 36, bottom - top);
       g.clip();
       g.fillStyle = "rgba(255, 214, 150, 0.06)";
       // stepped pools, one whole scene pixel at a time, so the light stays pixel art
@@ -2395,10 +2445,12 @@
       }
       g.restore();
     };
+    // one lamp per floor, over the open room right of the stairs
+    const lampX = Math.max(156, W - 110);
     for (let k = 0; k <= topStory; k++) {
       const fy = FLOOR_Y - k * STORY_H;
       const ceil = k === topStory ? roofY : fy - STORY_H + 3;
-      glow(210, ceil, ceil, fy, [8, 18, 30, 44, 60]);
+      glow(lampX, ceil, ceil, fy, [8, 18, 30, 44, 60]);
     }
     if (lampOn) glow(114, 56, (topStory >= 2 ? 36 : roofY), 102, [8, 18, 30]);
     g.restore();
@@ -2406,9 +2458,9 @@
     for (let k = 0; k <= topStory; k++) {
       const fy = FLOOR_Y - k * STORY_H;
       const ceil = k === topStory ? roofY : fy - STORY_H + 3;
-      R(g, 205, ceil, 11, 1, INK);
-      R(g, 206, ceil + 1, 9, 2, "#fff3b0");
-      R(g, 208, ceil + 1, 5, 1, "#ffffff");
+      R(g, lampX - 5, ceil, 11, 1, INK);
+      R(g, lampX - 4, ceil + 1, 9, 2, "#fff3b0");
+      R(g, lampX - 2, ceil + 1, 5, 1, "#ffffff");
     }
     if (lampOn) R(g, 113, 56, 3, 1, "#fff3b0");
   }
