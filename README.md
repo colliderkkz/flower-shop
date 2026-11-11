@@ -64,6 +64,38 @@ npm run dev
 
 Open http://localhost:8787. Two browser windows show each other live.
 
+## Deploy
+
+```bash
+npx wrangler login
+npm run deploy
+```
+
+This publishes the worker `pixel-flower-shop` to `*.workers.dev`. To serve it on your own domain (the zone must be on the same Cloudflare account), add this to `wrangler.jsonc`:
+This publishes the worker `pixel-flower-shop` without a public `workers.dev` route (`workers_dev` is false). To serve it on your own domain (the zone must be on the same Cloudflare account), add this to `wrangler.jsonc`:
+
+```jsonc
+"routes": [{ "pattern": "flowers.example.com", "custom_domain": true }],
+```
+
+### Keeping private settings out of git
+
+`*.local.jsonc` is git-ignored. Copy `wrangler.jsonc` to `wrangler.local.jsonc`, put your domain and `SHOP_ID` in it, and deploy with:
+
+```bash
+npx wrangler deploy -c wrangler.local.jsonc
+```
+
+### Deploying from GitHub Actions
+
+`.github/workflows/deploy.yml` runs when you trigger it by hand (Actions → Deploy → Run workflow). It needs these repository settings:
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Secret | `CLOUDFLARE_API_TOKEN` | API token with the "Edit Cloudflare Workers" template |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account id |
+| Variable (optional) | `SHOP_ID` | Durable Object name to serve; set it to keep an existing shop's data |
+| Variable (optional) | `SHOP_DOMAIN` | Custom domain to attach, e.g. `flowers.example.com` |
 
 ## X (Twitter) sign-in (optional)
 
