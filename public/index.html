@@ -295,6 +295,8 @@
     }
     .ed-pal button.sel, .ed-pots button.sel { border: 2px solid var(--ink); }
     .ed-pal .erase { background: repeating-conic-gradient(#ece8e1 0% 25%, #fff 0% 50%) 50% / 8px 8px; }
+    .ed-custom { display: flex; align-items: center; justify-content: space-between; gap: 3px; font-size: 11px; }
+    .ed-custom input { width: 30px; height: 24px; padding: 0; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
     .ed-pots canvas { width: 18px; height: 14px; image-rendering: pixelated; }
     .ed-fields { display: flex; flex-direction: column; gap: 4px; }
     .inp {
@@ -307,6 +309,7 @@
     }
     .inp:focus { background: var(--tint); }
     .shake { animation: shake 0.25s steps(2) 2; }
+    #action-notice { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 24px); padding: 8px 14px; background: var(--panel); color: var(--ink); border: 2px solid var(--ink); z-index: 100; pointer-events: none; }
     @keyframes shake { 50% { translate: 3px 0; } }
 
     /* flowers you claimed, under the tools */

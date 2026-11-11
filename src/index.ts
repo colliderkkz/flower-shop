@@ -174,11 +174,14 @@ function cleanLook(input: unknown): number[] {
 
 // a hand-drawn character: 13 x 20 pixels, one hex digit each (see CHAR_W / CHAR_H in public/app.js)
 const CHAR_LEN = 13 * 20;
+// Existing drawings use one hex digit per pixel. New drawings may append 15 RGB colors.
+const PALETTE_HEX_LEN = 15 * 6;
+function validDrawing(input: unknown, pixels: number, minFilled: number): input is string {
+  if (typeof input !== "string" || (input.length !== pixels && input.length !== pixels + PALETTE_HEX_LEN) || !ART_RE.test(input)) return false;
+  return Array.from(input.slice(0, pixels)).filter((ch) => ch !== "0").length >= minFilled;
+}
 function cleanSprite(input: unknown): string {
-  if (typeof input !== "string" || input.length !== CHAR_LEN || !ART_RE.test(input)) return "";
-  let filled = 0;
-  for (const ch of input) if (ch !== "0") filled++;
-  return filled >= 8 ? input : "";
+  return validDrawing(input, CHAR_LEN, 8) ? input : "";
 }
 
 // ---------- what visitors may add (set by the shop owner) ----------
@@ -223,10 +226,7 @@ function isOwnerHandle(env: Env, handle: string | undefined): boolean {
 }
 
 function validArt(input: unknown): string | null {
-  if (typeof input !== "string" || input.length !== ART_LEN || !ART_RE.test(input)) return null;
-  let filled = 0;
-  for (const ch of input) if (ch !== "0") filled++;
-  return filled >= 3 ? input : null;
+  return validDrawing(input, ART_LEN, 3) ? input : null;
 }
 
 async function ownerHash(vid: string): Promise<string> {
@@ -548,7 +548,7 @@ export class FlowerShopDO extends DurableObject<Env> {
       if (!plant) return this.fail(ws, "gone");
       // your own things, and for the shop owner any furniture
       const mine = !!peer.owner && plant.owner === peer.owner;
-      if (!mine && !(peer.isOwner && plant.kind === "furniture")) return this.fail(ws, "owner");
+      if (!mine && !peer.isOwner) return this.fail(ws, "owner");
       const spot = this.resolveSpot(data.x, data.y, plant);
       if (!spot) return this.fail(ws, "spot");
       this.sql("UPDATE plants SET x = ?, y = ? WHERE id = ?", spot.x, spot.y, plant.id);
@@ -556,7 +556,8 @@ export class FlowerShopDO extends DurableObject<Env> {
     } else if (data.type === "remove") {
       // the shop owner can take away any furniture, built-in pieces included
       if (!plant) return this.fail(ws, "gone");
-      if (!peer.isOwner || plant.kind !== "furniture") return this.fail(ws, "owner");
+      const mine = !!peer.owner && plant.owner === peer.owner;
+      if (!mine && !peer.isOwner) return this.fail(ws, "owner");
       this.sql("DELETE FROM plants WHERE id = ?", plant.id);
       event = { kind: "remove", actor: peer.sid, id: plant.id };
     }

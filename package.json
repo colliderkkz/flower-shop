@@ -4,10 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev --port 8787",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "deploy:pages": "wrangler pages deploy --cwd pages"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20250310.0",
+    "@cloudflare/workers-types": "^5.20261110.1",
     "wrangler": "^4.0.0"
   }
 }

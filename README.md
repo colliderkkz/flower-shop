@@ -66,12 +66,53 @@ Open http://localhost:8787. Two browser windows show each other live.
 
 ## Deploy
 
+### Cloudflare Pages + Worker（中文部署指南）
+
+本仓库的前端是 `public/` 中的原生 JavaScript 和 HTML，不是 Vue 项目，也不需要前端构建。Pages 托管静态文件，Pages Functions 通过服务绑定将 `/api/*`、`/auth/*` 和 `/ws` 转发给 Worker；现有 SQLite Durable Object 保存共享状态并使用 WebSocket Hibernation 同步。浏览器始终访问 Pages 域名，因此登录 cookie、OAuth 回调和 WebSocket 保持同源。
+
+以下以 PowerShell 和 Direct Upload 为例。需要 Node.js、npm 和一个 Cloudflare 账号；项目名称须在账号内可用。如果更改 Worker 名称，务必同步修改 `pages/wrangler.jsonc` 中的 `services[0].service`，避免误连其他服务。若更改 Pages 名称，同步修改配置中的 `name` 和创建命令。
+
+1. 在项目目录安装依赖并登录，按提示选择目标账号：
+
+   ```powershell
+   npm install
+   npx wrangler login
+   npx wrangler whoami
+   ```
+
+2. 部署 Worker 和其 SQLite Durable Object：
+
+   ```powershell
+   npm run deploy
+   ```
+
+   首次部署使用 `wrangler.jsonc` 的 `new_sqlite_classes` 迁移。当前配置关闭 Worker 的 `workers.dev` 公网路由，Pages 通过服务绑定访问它；账号仍须先注册一个 Workers 子域名。`SHOP_ID` 决定共享花铺的对象名称；上线后保持 Worker 名称、Durable Object 绑定和 `SHOP_ID` 稳定，否则可能访问不到原有数据。现有同名 Worker 上线前请先核对，避免覆盖其他服务。
+
+3. 创建 Pages 项目并部署。创建时生产分支填 `main`；若名称已存在，请先改配置和命令：
+
+   ```powershell
+   npx wrangler pages project create bloom-cottage --production-branch main
+   npm run deploy:pages -- --branch main
+   ```
+
+   Wrangler 会使用 `pages/wrangler.jsonc` 配置服务绑定，并上传 `public/` 和 `pages/functions/`。请使用命令行部署，Pages 控制台的拖放上传不会编译 Functions。部署完成后打开命令输出的 `pages.dev` 地址。此方式创建的是 Direct Upload 项目；若希望通过 Pages Git 集成自动部署，请另建 Git 集成项目，先将这些修改推送到你有权限的仓库，Pages 项目根目录设为 `pages`，输出目录设为 `../public`。两种项目类型不能直接互相转换。
+
+4. 打开两个浏览器窗口访问同一个 Pages 地址，确认人物互相可见、种花和浇水实时同步；刷新后确认花铺状态保留。开发者工具 Network 中 `/ws` 应返回 101，`/api/templates` 和 `/api/me` 应返回 JSON。如果需要私有测试，请注意新发布的 `pages.dev` 地址可公开访问。
+
+5. 可选：在 Pages 的 Custom domains 中绑定域名，并将 X 应用的 OAuth 回调设置为 `https://你的Pages域名/auth/x/callback`。按照下方 X 登录说明把密钥设置到 **Worker**，而不是 Pages。访客模式无需 X 凭据。预览部署也会连接相同 Worker 和花铺数据；不要用它进行会影响正式数据的测试。
+
+后续修改 Worker 后运行 `npm run deploy`；修改前端或 Pages Functions 后运行 `npm run deploy:pages -- --branch main`。两个部署相互独立。原有 GitHub Actions 工作流只部署 Worker，并不部署 Pages。
+
+免费额度会变化：静态资源请求不调用 Functions 时免费；动态请求消耗 Workers 额度，Durable Object 请求、WebSocket 消息、存储和运行时间另有额度。免费计划超限后相应操作会失败，且多人频繁移动会增加消息量。请在 Cloudflare 控制台监控使用量，并查阅 [Pages 定价](https://developers.cloudflare.com/pages/functions/pricing/) 和 [Durable Objects 定价](https://developers.cloudflare.com/durable-objects/platform/pricing/)；不能保证任意访问量始终免费。
+
+### 原有单 Worker 部署
+
 ```bash
 npx wrangler login
 npm run deploy
 ```
 
-This publishes the worker `pixel-flower-shop` to `*.workers.dev`. To serve it on your own domain (the zone must be on the same Cloudflare account), add this to `wrangler.jsonc`:
+This publishes the worker `pixel-flower-shop` without a public `workers.dev` route (`workers_dev` is false). To serve it on your own domain (the zone must be on the same Cloudflare account), add this to `wrangler.jsonc`:
 
 ```jsonc
 "routes": [{ "pattern": "flowers.example.com", "custom_domain": true }],
