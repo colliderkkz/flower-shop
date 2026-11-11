@@ -1,0 +1,96 @@
+# 花铺 · pixel flower shop
+
+A tiny shared pixel-art flower shop. Everyone who opens the page walks around the same eight-storey building in real time. Visitors can:
+
+- plant a seed (or draw their own flower), water other people's pots, and claim a flower once it blooms
+- carry a claimed flower and set it down anywhere in the building
+- rename themselves, change outfits, or draw their own character pixel by pixel
+- leave emotes, poke each other, and click the sky to release butterflies
+- switch night mode (it also follows the clock)
+- sign in with X to show their avatar and handle under their pots and keep the same character on every device (optional; guests work without it)
+
+## How it is built
+
+| Part | Where |
+| --- | --- |
+| Page, canvas renderer, UI | `public/index.html`, `public/app.js` (plain JS, no build step) |
+| Worker: static assets, X login, routing | `src/index.ts` (`export default`) |
+| Shop state and live sync | `FlowerShopDO` in `src/index.ts`: one Durable Object with SQLite storage, WebSocket hibernation, and an alarm that grows the plants |
+| Starter flower art | `src/templates.ts` |
+| Font | Fusion Pixel 12px, SIL OFL (`public/fonts/OFL.txt`) |
+
+The whole shop is a single Durable Object, named by the `SHOP_ID` variable. Change `SHOP_ID` and you get a fresh, empty shop; set it back and the old one returns.
+
+What lives where:
+
+- **Server (Durable Object SQLite):** pots, the activity ledger, and the characters of signed-in X users.
+- **Browser (`localStorage`):** a guest's id, name, look, drawn character, last position, claimed-flower shelf, and night-mode preference.
+
+## Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:8787. Two browser windows show each other live.
+
+## Deploy
+
+```bash
+npx wrangler login
+npm run deploy
+```
+
+This publishes the worker `pixel-flower-shop` to `*.workers.dev`. To serve it on your own domain (the zone must be on the same Cloudflare account), add this to `wrangler.jsonc`:
+
+```jsonc
+"routes": [{ "pattern": "flowers.example.com", "custom_domain": true }],
+```
+
+### Keeping private settings out of git
+
+`*.local.jsonc` is git-ignored. Copy `wrangler.jsonc` to `wrangler.local.jsonc`, put your domain and `SHOP_ID` in it, and deploy with:
+
+```bash
+npx wrangler deploy -c wrangler.local.jsonc
+```
+
+### Deploying from GitHub Actions
+
+`.github/workflows/deploy.yml` runs when you trigger it by hand (Actions → Deploy → Run workflow). It needs these repository settings:
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Secret | `CLOUDFLARE_API_TOKEN` | API token with the "Edit Cloudflare Workers" template |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account id |
+| Variable (optional) | `SHOP_ID` | Durable Object name to serve; set it to keep an existing shop's data |
+| Variable (optional) | `SHOP_DOMAIN` | Custom domain to attach, e.g. `flowers.example.com` |
+
+## X (Twitter) sign-in (optional)
+
+Without these two secrets the X button stays hidden and everyone is a guest.
+
+1. Create an app at https://developer.x.com and open its **User authentication settings**.
+2. Choose **OAuth 2.0**, type **Web App**, permissions **Read**.
+3. Set the callback URL to `https://<your-domain>/auth/x/callback` and fill in a website URL.
+4. Copy the OAuth 2.0 Client ID and Client Secret, then store them on the worker:
+
+   ```bash
+   npx wrangler secret put X_CLIENT_ID
+   npx wrangler secret put X_CLIENT_SECRET
+   ```
+
+The login uses OAuth 2.0 with PKCE and the scopes `tweet.read users.read`. It keeps only the user's id, handle, name, and avatar, in a signed `HttpOnly` cookie that lasts 30 days. The cookie is signed with a key derived from `X_CLIENT_SECRET`, so rotating that secret signs everyone out.
+
+For local testing, put the same two values in `.dev.vars` (git-ignored). Add `http://localhost:8787/auth/x/callback` as a second callback URL in the X app.
+
+## Handy commands
+
+```bash
+# live request log
+npx wrangler tail pixel-flower-shop --format pretty
+
+# check that the worker bundles, without deploying
+npx wrangler deploy --dry-run --outdir /tmp/flower-shop-dry
+```

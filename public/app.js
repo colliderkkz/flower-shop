@@ -1,0 +1,2309 @@
+(() => {
+  "use strict";
+
+  // ---------- constants ----------
+  const W = 320;
+  let H = 184;
+  let yOff = 0; // screenY = y + yOff; 1F ground is always GY = 172 (screenY = H - 12)
+  let topStory = 1; // 0 = 1F, 1 = 2F, 2 = 3F, ...
+  const GY = 172; // 1F ground line
+  const ART_W = 11;
+  const ART_H = 15;
+  const ART_LEN = ART_W * ART_H;
+  const INK = "#26221e";
+  const RED = "#e60012";
+  const WALL_COL = "#fbf7f0";
+  // Pots go anywhere on the walls or floors of the multi-story shop.
+  // Keep this block identical to the one in src/index.ts.
+  const WALL = { x0: 25, x1: 295 };
+  const FLOOR_Y = 172;
+  const STORY_H = 70;
+  const MAX_STORIES = 8;
+  const STAIR_X = 123;
+  const POT_W = 12;
+  const POT_H = 29;
+
+  function spotAllowed(x, y) {
+    if (x < WALL.x0 || x > WALL.x1 || y > FLOOR_Y) return false;
+    const k = Math.floor((FLOOR_Y - y) / STORY_H);
+    if (k < 0 || k > topStory || k >= MAX_STORIES) return false;
+    if (y - 22 < 31 - yOff) return false; // below the roof
+    const fy = FLOOR_Y - k * STORY_H;
+    const d = fy - y;
+    const onFloor = d === 0 && (k === 0 || x < 112 || x > 134);
+    const onSill = k >= 1 && d === 36 && x >= 47 && x <= 80;
+    const onWall = d >= 7 && d <= 44;
+    if (!onFloor && !onSill && !onWall) return false;
+
+    if (x + 6 > 115 && x - 6 < 131) return false;
+
+    const top = y - 22;
+    const bottom = onFloor || onSill ? y : y + 7;
+    const blocks =
+      k === 0
+        ? [[36, 105, 80, 67]]
+        : k === 1
+        ? [
+            [43, 37, 63, 32],
+            [45, 73, 16, 20],
+            [91, 73, 13, 13],
+            [108, 32, 14, 24],
+            [152, 32, 12, 18],
+            [238, 32, 12, 18],
+          ]
+        : [
+            [43, fy - 65, 63, 32],
+          ];
+
+    return !blocks.some(([bx, by, bw, bh], i) => {
+      if (i === 0 && onSill) return false;
+      return x + 6 > bx && x - 6 < bx + bw && bottom > by && top < by + bh;
+    });
+  }
+
+  function storyOf(y) {
+    return Math.max(0, Math.min(topStory, Math.floor((FLOOR_Y - y) / STORY_H)));
+  }
+
+  function floorOf(y) {
+    return FLOOR_Y - storyOf(y) * STORY_H;
+  }
+  const FLOOR_X0 = 24;
+  const FLOOR_X1 = 298;
+  const WALK_SPEED = 0.11; // scene px per ms
+
+  // palette index -> colour (index 0 is transparent)
+  const PAL = [null, INK, "#ffffff", RED, "#ff8fab", "#f4b41a", "#f77f00", "#9b5de5",
+    "#4ea8de", "#4b8b3b", "#68b054", "#2e5e2a", "#6b4423", "#ffd166", "#c9c3b8", "#a82035"];
+  const POTS = [
+    { rim: "#dc784b", body: "#c8643c", hi: "#eb946b" },
+    { rim: "#ffffff", body: "#f1efea", hi: "#ffffff", band: "#4ea8de" },
+    { rim: "#4a4540", body: "#35302b", hi: "#5b554e" },
+    { rim: "#ffffff", body: RED, hi: "#ff5a5a" },
+  ];
+  const HAIR = ["#26221e", "#5c3a21", "#c8a27a", "#e8e2d4", "#9b5de5", "#e84a5f", "#4ea8de", "#3b3561"];
+  const CLOTH = [RED, "#ffffff", "#4b8b3b", "#4ea8de", "#f4b41a", "#9b5de5", "#35302b", "#ff8fab"];
+  const SKIN = "#ffe3cc";
+  const EMOTES = ["(｡･ω･｡)", "o(｀ω´ )o", "(=^･ω･^=)", "(っ´ω`c)", "♪(´ε` )", "ヾ(•ω•`)o", "(*/ω＼*)", "♡", "(*´▽`*)"];
+  const GLOW = ["#e60012", "#ff8fab", "#f4b41a", "#f77f00", "#9b5de5", "#4ea8de", "#4b8b3b", "#68b054",
+    "#fb6f92", "#43c6ac", "#ffb703", "#c77dff", "#ff5d8f", "#2b7bba", "#e84a5f", "#06d6a0"];
+
+  const $ = (s) => document.querySelector(s);
+  const shell = $("#shell");
+  const cv = $("#scene");
+  const g = cv.getContext("2d");
+  const sky = $("#sky");
+  const sg = sky.getContext("2d");
+  const overlay = $("#overlay");
+  const pop = $("#pop");
+  const emotesEl = $("#emotes");
+  const editor = $("#editor");
+  const sillEl = $("#sill");
+
+  // ---------- persistence ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  };
+  const rand = (n) => Math.floor(Math.random() * n);
+  let vid = store.get("fs_vid", null);
+  if (!vid) {
+    vid = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
+    store.set("fs_vid", vid);
+  }
+  let myName = store.get("fs_name", "");
+  let myLook = store.get("fs_look", null);
+  if (!Array.isArray(myLook)) {
+    myLook = [rand(8), rand(8), rand(4)];
+    store.set("fs_look", myLook);
+  }
+  let sill = store.get("fs_sill", []);
+  let lastArt = store.get("fs_art", null);
+
+  // ---------- runtime state ----------
+  let shop = { plants: [], ledger: [], stats: { seeds: 0, claimed: 0 } };
+  let templates = [];
+  let me = null; // { sid, owner }
+  const avatars = new Map();
+  let hover = null;
+  let mode = null; // placement: { kind: "plant" | "move", art, pot, note?, id?, ghost }
+  let popFor = null; // { kind: "plant", id } | { kind: "ledger" }
+  const parts = [];
+  const icons = [];
+  let catAwakeUntil = 0;
+  let donutBites = 0;
+  let donutBackAt = 0;
+  let jellyKick = 0;
+  let lampOn = true;
+  let ws = null;
+  let lastPointerType = "mouse";
+  // night mode follows the clock unless you pick day or night yourself
+  let nightPref = store.get("fs_night", null); // true | false | null (follow the clock)
+  const clockNight = () => { const hr = new Date().getHours(); return hr < 6 || hr >= 19; };
+  const isNight = () => (nightPref === null ? clockNight() : nightPref);
+  let loginOn = false; // the server has an X app configured
+  let xUser = null; // { handle, name, avatar } when signed in with X
+
+  // X profile pictures, fetched through our own origin so the canvas can draw them
+  const avatarCache = new Map();
+  const avatarSrc = (url) => "/api/avatar?u=" + encodeURIComponent(url);
+  function avatarPix(url) {
+    let e = avatarCache.get(url);
+    if (!e) {
+      e = { pix: null };
+      avatarCache.set(url, e);
+      const img = new Image();
+      img.onload = () => {
+        // shrunk to 7 x 7 so it sits in the scene like the rest of the pixel art
+        const c = document.createElement("canvas");
+        c.width = 7;
+        c.height = 7;
+        const ctx = c.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, 7, 7);
+        e.pix = c;
+      };
+      img.src = avatarSrc(url);
+    }
+    return e.pix;
+  }
+
+  // the planter's face on the front of the pot, right under the flower
+  function drawBadge(x, y, url) {
+    const pix = url && avatarPix(url);
+    if (!pix) return;
+    R(g, x - 4, y - 8, 9, 9, INK);
+    g.drawImage(pix, x - 3, y - 7);
+  }
+
+  // ---------- drawing helpers ----------
+  function R(ctx, x, y, w, h, c) {
+    ctx.fillStyle = c;
+    ctx.fillRect(Math.round(x), Math.round(y), w, h);
+  }
+
+  // tiny pixel icons used inside panels instead of emoji
+  const ICONS = {
+    seed: [[2, 2, 1, 4, "#4b8b3b"], [0, 1, 2, 1, "#68b054"], [3, 0, 2, 1, "#68b054"], [3, 1, 1, 1, "#4b8b3b"]],
+    drop: [[2, 0, 1, 1, "#4ea8de"], [1, 1, 3, 1, "#4ea8de"], [0, 2, 5, 2, "#4ea8de"], [1, 4, 3, 1, "#4ea8de"], [1, 2, 1, 1, "#90e0ef"]],
+    flower: [[1, 0, 3, 1, "#ff8fab"], [0, 1, 5, 3, "#ff8fab"], [1, 4, 3, 1, "#ff8fab"], [2, 2, 1, 1, "#f4b41a"], [2, 5, 1, 1, "#4b8b3b"]],
+    ok: [[0, 2, 1, 2, "#4b8b3b"], [1, 3, 1, 2, "#4b8b3b"], [2, 4, 1, 2, "#4b8b3b"], [3, 3, 1, 2, "#4b8b3b"], [4, 1, 1, 3, "#4b8b3b"], [5, 0, 1, 2, "#4b8b3b"]],
+    no: [[0, 0, 2, 1, "#26221e"], [4, 0, 2, 1, "#26221e"], [1, 1, 2, 1, "#26221e"], [3, 1, 2, 1, "#26221e"], [2, 2, 2, 2, "#26221e"],
+      [1, 4, 2, 1, "#26221e"], [3, 4, 2, 1, "#26221e"], [0, 5, 2, 1, "#26221e"], [4, 5, 2, 1, "#26221e"]],
+  };
+  const iconUrls = {};
+  function ico(kind) {
+    if (!iconUrls[kind]) {
+      const c = document.createElement("canvas");
+      c.width = 6;
+      c.height = 6;
+      const ctx = c.getContext("2d");
+      for (const [x, y, w, h, col] of ICONS[kind]) R(ctx, x, y, w, h, col);
+      iconUrls[kind] = c.toDataURL();
+    }
+    return `<img class="ico ico-${kind}" src="${iconUrls[kind]}" alt="" />`;
+  }
+
+  const domCache = new Map();
+  function dominant(art) {
+    if (domCache.has(art)) return domCache.get(art);
+    const counts = {};
+    for (const ch of art) {
+      if (ch === "0" || ch === "9" || ch === "a" || ch === "b" || ch === "c" || ch === "1") continue;
+      counts[ch] = (counts[ch] || 0) + 1;
+    }
+    let best = "3";
+    let n = 0;
+    for (const k in counts) if (counts[k] > n) { n = counts[k]; best = k; }
+    const col = PAL[parseInt(best, 16)];
+    domCache.set(art, col);
+    return col;
+  }
+
+  function drawPot(ctx, x, y, pot) {
+    const P = POTS[pot] || POTS[0];
+    R(ctx, x - 5, y - 7, 11, 2, INK);
+    R(ctx, x - 4, y - 5, 9, 4, INK);
+    R(ctx, x - 3, y - 1, 7, 1, INK);
+    R(ctx, x - 4, y - 6, 9, 1, P.rim);
+    R(ctx, x - 3, y - 4, 7, 3, P.body);
+    R(ctx, x - 2, y - 4, 1, 3, P.hi);
+    if (P.band) R(ctx, x - 3, y - 3, 7, 1, P.band);
+    R(ctx, x - 4, y - 7, 9, 1, "#4a3525");
+  }
+
+  function drawArt(ctx, art, x, y, sway) {
+    const left = x - 5;
+    const top = y - 7 - ART_H;
+    for (let r = 0; r < ART_H; r++) {
+      const off = r < 8 ? sway : 0;
+      for (let c = 0; c < ART_W; c++) {
+        const ch = art.charCodeAt(r * ART_W + c);
+        if (ch === 48) continue;
+        const idx = ch <= 57 ? ch - 48 : ch - 87;
+        R(ctx, left + c + off, top + r, 1, 1, PAL[idx]);
+      }
+    }
+  }
+
+  function drawPlant(ctx, p, y, now, ghost) {
+    const x = p.x;
+    if (p.status === "bloom") {
+      const sway = ghost ? 0 : Math.floor(now / 900 + p.id * 0.37) % 2;
+      drawArt(ctx, p.art, x, y, sway);
+    } else if (p.status === "sprout") {
+      const col = dominant(p.art);
+      const sway = Math.floor(now / 900 + p.id * 0.37) % 2;
+      R(ctx, x, y - 13, 1, 6, "#4b8b3b");
+      R(ctx, x - 2 + sway, y - 11, 2, 1, "#68b054");
+      R(ctx, x - 3 + sway, y - 12, 2, 1, "#68b054");
+      R(ctx, x + 1, y - 10, 2, 1, "#4b8b3b");
+      R(ctx, x + 2, y - 11, 2, 1, "#68b054");
+      R(ctx, x + sway - 1, y - 15, 3, 2, col);
+    } else if (p.status === "seed") {
+      const col = dominant(p.art);
+      R(ctx, x - 2, y - 8, 5, 1, "#5c4028");
+      R(ctx, x - 1, y - 9, 3, 1, "#7a5638");
+      R(ctx, x + 3, y - 12, 1, 5, "#8d6e63");
+      R(ctx, x + 2, y - 14, 3, 2, "#f5ebe0");
+      R(ctx, x + 3, y - 13, 1, 1, col);
+    }
+    drawPot(ctx, x, y, p.pot);
+  }
+
+  function miniCanvas(art, pot, status = "bloom") {
+    const c = document.createElement("canvas");
+    c.width = ART_W;
+    c.height = ART_H + 7;
+    const ctx = c.getContext("2d");
+    drawPlant(ctx, { x: 5, id: 0, art, pot, status }, ART_H + 7, 0, true);
+    return c;
+  }
+
+  // ---------- sound ----------
+  let audio = null;
+  function tone(freqs, dur = 0.06, vol = 0.02) {
+    try {
+      if (!audio) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audio = new AC();
+      }
+      if (audio.state === "suspended") audio.resume();
+      const t0 = audio.currentTime;
+      freqs.forEach((f, i) => {
+        const o = audio.createOscillator();
+        const gn = audio.createGain();
+        o.type = "square";
+        o.frequency.setValueAtTime(f, t0 + i * dur);
+        gn.gain.setValueAtTime(vol, t0 + i * dur);
+        gn.gain.exponentialRampToValueAtTime(0.0005, t0 + (i + 1) * dur);
+        o.connect(gn);
+        gn.connect(audio.destination);
+        o.start(t0 + i * dur);
+        o.stop(t0 + (i + 1) * dur);
+      });
+    } catch {}
+  }
+
+  // ---------- the room ----------
+  function skyColor(hr) {
+    if (hr < 6 || hr >= 19) return "#1f2747";
+    if (hr === 6 || hr === 17 || hr === 18) return "#f6c1a8";
+    return "#cfe9f7";
+  }
+
+  function drawSkyWindow(wx, wy, skyCol, night, winter, now, wh = 29) {
+    const ih = wh - 2;
+    R(g, wx, wy, 63, wh, INK);
+    R(g, wx + 1, wy + 1, 61, ih, skyCol);
+    g.save();
+    g.beginPath();
+    g.rect(wx + 1, wy + 1, 61, ih);
+    g.clip();
+    if (night) {
+      for (const [sx, sy] of [[7, 5], [18, 10], [27, 4], [40, 8], [56, 17], [13, 15]]) {
+        if (sy < ih && Math.floor(now / 900 + sx + wy) % 5 !== 0) R(g, wx + sx, wy + sy, 1, 1, "#fdf0c2");
+      }
+      R(g, wx + 49, wy + 4, 6, 6, "#fdf0c2");
+      R(g, wx + 51, wy + 3, 6, 6, skyCol);
+    } else {
+      const cx = wx - 13 + ((now / 160 - wy) % 100);
+      R(g, cx, wy + 6, 10, 3, "#ffffff");
+      R(g, cx + 2, wy + 4, 5, 2, "#ffffff");
+      R(g, cx + 34, wy + 13, 8, 2, "#ffffff");
+      R(g, cx + 35, wy + 12, 4, 1, "#ffffff");
+    }
+    if (winter) {
+      for (let i = 0; i < 12; i++) {
+        const sx = wx + 1 + ((i * 17 + now / 220 * (1 + (i % 3) * 0.4)) % 61);
+        const sy = wy + 1 + ((now / (70 + (i % 4) * 25) + i * 23) % ih);
+        R(g, sx, sy, 1, 1, "#ffffff");
+      }
+    }
+    g.restore();
+    R(g, wx + 31, wy + 1, 1, ih, INK);
+    R(g, wx + 1, wy + Math.floor(wh / 2), 61, 1, INK);
+    R(g, wx - 2, wy + wh, 67, 2, "#c08552");
+    R(g, wx - 2, wy + wh + 2, 67, 1, INK);
+  }
+
+  function drawHangingVine(hx, topY, now) {
+    const sw = Math.floor(now / 1100 + hx) % 2;
+    R(g, hx, topY, 1, 6, "#8d6e63");
+    R(g, hx - 4, topY + 6, 9, 4, INK);
+    R(g, hx - 3, topY + 6, 7, 3, "#e8e2d4");
+    for (let k = 0; k < 5; k++) {
+      R(g, hx - 4 + (k % 2) * 6 + sw, topY + 10 + k * 2, 2, 2, k % 2 ? "#68b054" : "#4b8b3b");
+    }
+    R(g, hx - 3 + sw, topY + 10, 1, 8, "#4b8b3b");
+    R(g, hx + 3 + sw, topY + 10, 1, 9, "#4b8b3b");
+  }
+
+  function drawRoom(now) {
+    const d = new Date();
+    const hr = d.getHours();
+    const month = d.getMonth();
+    const winter = month >= 10 || month <= 1;
+    const night = isNight();
+    const skyCol = night ? skyColor(0) : clockNight() ? skyColor(12) : skyColor(hr);
+    const roofY = 31 - yOff; // always 31 scene-px below the top of the canvas
+
+    // open door panel outside the left wall (1F)
+    R(g, 3, 108, 13, 64, INK);
+    R(g, 4, 109, 11, 62, "#b07a4a");
+    R(g, 6, 115, 7, 10, INK);
+    R(g, 7, 116, 5, 8, skyCol);
+    R(g, 12, 142, 2, 2, "#e6b84a");
+
+    // back wall + 1F wainscot
+    R(g, 18, roofY, 284, GY - roofY, WALL_COL);
+    R(g, 18, 152, 284, 20, "#efe3cf");
+    R(g, 18, 151, 284, 1, "#d9c6a8");
+    for (let x = 26; x < 302; x += 10) R(g, x, 152, 1, 20, "#e3d4bc");
+
+    // exterior walls, ceiling, roof
+    R(g, 15, roofY, 3, 107 - roofY, INK);
+    R(g, 302, roofY, 3, GY - roofY, INK);
+    R(g, 12, roofY - 2, 296, 2, INK);
+    R(g, 10, roofY - 11, 300, 1, INK);
+    R(g, 10, roofY - 10, 300, 8, "#d7263d");
+    for (let x = 14; x < 308; x += 6) R(g, x, roofY - 10, 1, 8, "#b71c32");
+    R(g, 10, roofY - 6, 300, 1, "#b71c32");
+    R(g, 10, roofY - 11, 1, 9, INK);
+    R(g, 309, roofY - 11, 1, 9, INK);
+
+    R(g, 177, roofY - 29, 1, 1, "#ff6b6b");
+    R(g, 186, roofY - 29, 1, 1, "#ff6b6b");
+
+    // upper floor beams, staircases, and conservatory floors (2F, 3F, ...)
+    for (let k = 1; k <= topStory; k++) {
+      const fy = FLOOR_Y - k * STORY_H;
+      // wooden floor beam with stair opening at x = 117..129
+      R(g, 18, fy, 99, 1, INK);
+      R(g, 18, fy + 1, 99, 2, "#b07a4a");
+      R(g, 18, fy + 3, 99, 1, INK);
+      R(g, 129, fy, 173, 1, INK);
+      R(g, 129, fy + 1, 173, 2, "#b07a4a");
+      R(g, 129, fy + 3, 173, 1, INK);
+      // wooden balustrade post by the stair landing
+      R(g, 130, fy - 7, 2, 7, "#8a5a32");
+      R(g, 129, fy - 8, 4, 2, "#d4a373");
+      // wooden ladder connecting fy + STORY_H up to fy
+      const topRail = k === 1 ? fy : fy + 3;
+      R(g, 118, topRail, 2, fy + STORY_H - topRail, "#8a5a32");
+      R(g, 127, topRail, 2, fy + STORY_H - topRail, "#8a5a32");
+      for (let ry = fy + 6; ry < fy + STORY_H; ry += 7) {
+        R(g, 120, ry, 7, 1, INK);
+        R(g, 120, ry + 1, 7, 1, "#c08552");
+      }
+
+      if (k >= 2) {
+        const ceilY = k === topStory ? roofY : fy - STORY_H + 4;
+        const wy = Math.max(ceilY + 5, fy - 65);
+        const wh = Math.max(16, (fy - 36) - wy);
+        // upper floors are bare rooms with a window, left for visitors to fill
+        drawSkyWindow(43, wy, skyCol, night, winter, now, wh);
+      }
+    }
+
+    // 2F window with real-time sky + jellyfish bowl
+    drawSkyWindow(43, 37, skyCol, night, winter, now);
+    R(g, 90, 52, 13, 1, INK);
+    R(g, 89, 53, 1, 12, INK);
+    R(g, 103, 53, 1, 12, INK);
+    R(g, 90, 65, 13, 1, INK);
+    R(g, 90, 53, 13, 12, "#eaf6f9");
+    R(g, 90, 56, 13, 9, "#c7e8f1");
+    R(g, 91, 57, 1, 4, "#ffffff");
+    {
+      const kick = Math.max(0, jellyKick - now) / 600;
+      const jx = 96 + Math.round(Math.sin(now / 1300) * 2);
+      const jy = 59 + Math.round(Math.sin(now / 700) * 1.5 - kick * 3);
+      R(g, jx - 2, jy, 5, 2, "#ffb3d1");
+      R(g, jx - 1, jy - 1, 3, 1, "#ffd6e6");
+      const ph = Math.floor(now / 300) % 2;
+      R(g, jx - 2, jy + 2 + ph, 1, 2, "#ff8fab");
+      R(g, jx, jy + 2, 1, 3, "#ff8fab");
+      R(g, jx + 2, jy + 3 - ph, 1, 2, "#ff8fab");
+    }
+
+    // 2F notice board of recent visits
+    const boardHover = hover && hover.kind === "prop" && hover.id === "board";
+    R(g, 45, 74, 16, 20, boardHover ? RED : INK);
+    R(g, 46, 75, 14, 18, "#c49a6c");
+    R(g, 48, 77, 6, 5, "#ffffff");
+    R(g, 53, 83, 6, 6, "#fff8d6");
+    R(g, 47, 86, 5, 5, "#ffe0ea");
+    R(g, 50, 77, 1, 1, RED);
+    R(g, 55, 83, 1, 1, "#4ea8de");
+    R(g, 49, 86, 1, 1, "#4b8b3b");
+    R(g, 49, 79, 4, 1, "#bdb6aa");
+    R(g, 54, 86, 4, 1, "#bdb6aa");
+
+    // 2F clock
+    R(g, 91, 74, 13, 13, INK);
+    R(g, 92, 75, 11, 11, "#ffffff");
+    {
+      const m = d.getMinutes();
+      const h = (hr % 12) + m / 60;
+      const am = (m / 60) * Math.PI * 2 - Math.PI / 2;
+      const ah = (h / 12) * Math.PI * 2 - Math.PI / 2;
+      for (let i = 1; i <= 4; i++) R(g, 97 + Math.round(Math.cos(am) * i), 80 + Math.round(Math.sin(am) * i), 1, 1, INK);
+      for (let i = 1; i <= 2; i++) R(g, 97 + Math.round(Math.cos(ah) * i), 80 + Math.round(Math.sin(ah) * i), 1, 1, RED);
+      R(g, 97, 80, 1, 1, INK);
+    }
+
+    // 2F ceiling vines & pendant lamp
+    const ceil2F = topStory >= 2 ? 36 : roofY;
+    for (const hx of [156, 242]) drawHangingVine(hx, ceil2F, now);
+    R(g, 114, ceil2F, 1, 52 - ceil2F, INK);
+    R(g, 109, 52, 11, 4, INK);
+    R(g, 110, 52, 9, 3, RED);
+    R(g, 111, 52, 2, 1, "#ff6b6b");
+    R(g, 113, 56, 3, 1, lampOn ? "#fff3b0" : "#d9d4cc");
+
+    // 1F shimenawa rope by the door + soft-serve poster above the counter
+    R(g, 18, 107, 17, 2, "#d8c48a");
+    for (const sx of [21, 30]) {
+      R(g, sx, 109, 3, 5, "#ffffff");
+      R(g, sx + 1, 111, 2, 3, "#d8d2c7");
+    }
+    R(g, 64, 107, 12, 15, INK);
+    R(g, 65, 108, 10, 13, "#fff5e6");
+    R(g, 68, 110, 4, 2, "#ffffff");
+    R(g, 67, 112, 6, 2, "#ffe0ea");
+    R(g, 68, 114, 4, 2, "#d9a066");
+    R(g, 69, 116, 2, 2, "#d9a066");
+    R(g, 70, 118, 1, 1, "#c08552");
+
+    // 1F counter
+    R(g, 37, 136, 78, 1, INK);
+    R(g, 38, 137, 76, 2, "#d4a373");
+    R(g, 37, 139, 78, 1, INK);
+    R(g, 39, 140, 74, 32, "#a97142");
+    R(g, 38, 140, 1, 32, INK);
+    R(g, 113, 140, 1, 32, INK);
+    for (let x = 50; x < 112; x += 12) R(g, x, 142, 1, 28, "#8a5a32");
+
+    // offering-box seed box
+    const seedHover = (hover && hover.kind === "prop" && hover.id === "seedbox") || (mode && mode.kind === "plant");
+    R(g, 41, 122, 20, 14, seedHover ? "#4b8b3b" : INK);
+    R(g, 42, 123, 18, 12, "#7a4a26");
+    R(g, 42, 123, 18, 3, "#5c3a21");
+    for (let i = 0; i < 9; i++) R(g, 43 + i * 2, 124, 1, 2, "#2a1a0e");
+    R(g, 42, 129, 18, 1, "#e6b84a");
+    R(g, 45, 122, 2, 1, "#e84a5f");
+    R(g, 51, 122, 2, 1, "#f4b41a");
+    R(g, 56, 122, 2, 1, "#68b054");
+    {
+      const glint = (now % 5000) / 5000;
+      if (glint < 0.25) R(g, 43 + Math.floor(glint * 4 * 16), 130, 1, 1, "#ffffff");
+    }
+
+    // donut
+    if (donutBites >= 3 && now > donutBackAt) donutBites = 0;
+    R(g, 62, 135, 15, 1, "#c9c3b8");
+    R(g, 63, 134, 13, 1, "#ffffff");
+    if (donutBites < 3) {
+      const maxX = 73 - donutBites * 2;
+      const rows = [
+        [66, 72, 129, "#ff8fab"], [65, 73, 130, "#ff8fab"], [65, 73, 131, "#ff8fab"],
+        [66, 72, 132, "#d9a066"], [67, 71, 133, "#b97f45"],
+      ];
+      for (const [x0, x1, y, c] of rows) {
+        for (let x = x0; x <= Math.min(x1, maxX); x++) {
+          const hole = (y === 130 || y === 131) && x >= 68 && x <= 70;
+          R(g, x, y, 1, 1, hole ? "#c97a8c" : c);
+        }
+      }
+      R(g, 66, 130, 1, 1, "#ffffff");
+      if (maxX >= 72) R(g, 72, 131, 1, 1, "#4ea8de");
+      R(g, 67, 129, 1, 1, "#f4b41a");
+    }
+
+    // sukiyaki pot with steam
+    R(g, 80, 133, 12, 3, "#55504a");
+    R(g, 77, 127, 18, 1, INK);
+    R(g, 78, 128, 16, 5, INK);
+    R(g, 79, 128, 14, 4, "#3a3631");
+    R(g, 79, 127, 3, 1, "#c2854a");
+    R(g, 83, 127, 2, 1, "#ffffff");
+    R(g, 86, 127, 3, 1, "#68b054");
+    R(g, 90, 127, 2, 1, "#c2854a");
+    R(g, 76, 129, 2, 1, INK);
+    R(g, 94, 129, 2, 1, INK);
+    for (let k = 0; k < 3; k++) {
+      const t = ((now / 1400) + k / 3) % 1;
+      const sy = 125 - t * 14;
+      const sx = 81 + k * 5 + Math.round(Math.sin(now / 400 + k * 2) * 1.2);
+      R(g, sx, sy, 1, 2, t > 0.6 ? "#ece8e1" : "#d9d4cc");
+    }
+
+    // the shop cat (喵) with a red bow
+    const catAwake = now < catAwakeUntil || (hover && hover.kind === "prop" && hover.id === "cat");
+    R(g, 99, 130, 10, 6, INK);
+    R(g, 100, 131, 8, 5, "#e07a3c");
+    R(g, 101, 133, 4, 3, "#ffffff");
+    R(g, 96, 128, 6, 7, INK);
+    R(g, 97, 129, 4, 5, "#e07a3c");
+    R(g, 96, 127, 2, 2, INK);
+    R(g, 100, 127, 2, 2, INK);
+    R(g, 97, 125, 2, 2, RED);
+    R(g, 100, 125, 2, 2, RED);
+    R(g, 99, 126, 1, 1, "#a81c30");
+    if (catAwake) {
+      R(g, 97, 131, 1, 1, INK);
+      R(g, 99, 131, 1, 1, INK);
+    } else {
+      R(g, 97, 131, 3, 1, INK);
+      const z = (now % 3000) / 3000;
+      if (z < 0.6) R(g, 94 - Math.floor(z * 6), 124 - Math.floor(z * 10), 2, 1, "#bdb6aa");
+    }
+    const tail = Math.floor(now / (catAwake ? 200 : 900)) % 2;
+    R(g, 108, 131 - tail, 4, 2, INK);
+    R(g, 109, 131 - tail, 2, 1, "#e07a3c");
+
+    // 1F ground line
+    R(g, 0, GY, W, 1, INK);
+  }
+
+  // ---------- avatars ----------
+  function makeAvatar(p, enterFromDoor) {
+    const now = performance.now();
+    const y = Number.isFinite(p.y) ? p.y : GY;
+    return {
+      sid: p.sid,
+      name: p.name || "路人",
+      avatar: p.avatar || "",
+      look: Array.isArray(p.look) ? p.look : [0, 0, 0],
+      sprite: validSprite(p.sprite) ? p.sprite : "",
+      x: enterFromDoor ? 20 : p.x,
+      y: enterFromDoor ? GY : y,
+      tx: p.x,
+      ty: y,
+      face: 1,
+      walking: false,
+      pose: null,
+      poseUntil: 0,
+      carry: null,
+      carryUntil: 0,
+      bubble: "",
+      bubbleUntil: 0,
+      bubbleEl: null,
+      breathAt: now + 2000 + Math.random() * 6000,
+      arrive: null,
+      leaving: false,
+    };
+  }
+
+  // ---------- hand-drawn characters ----------
+  // a character is CHAR_W x CHAR_H pixels, one hex digit per pixel into CPAL, drawn facing right
+  // with its feet on the bottom row; keep in step with CHAR_LEN in src/index.ts
+  const CHAR_W = 13;
+  const CHAR_H = 20;
+  const CHAR_LEN = CHAR_W * CHAR_H;
+  const CPAL = [null, INK, "#ffffff", RED, "#ff8fab", "#f4b41a", "#4ea8de", "#4b8b3b",
+    "#9b5de5", SKIN, "#e0ac69", "#8d5524", "#5c3a21", "#c8a27a", "#35302b", "#e8e2d4"];
+  const validSprite = (s) => typeof s === "string" && s.length === CHAR_LEN && /^[0-9a-f]+$/.test(s);
+  let mySprite = store.get("fs_sprite", "");
+  if (!validSprite(mySprite)) mySprite = "";
+
+  const spriteCache = new Map();
+  function spriteCanvas(sprite, flip) {
+    const key = sprite + (flip ? "<" : ">");
+    let c = spriteCache.get(key);
+    if (!c) {
+      c = document.createElement("canvas");
+      c.width = CHAR_W;
+      c.height = CHAR_H;
+      const ctx = c.getContext("2d");
+      for (let r = 0; r < CHAR_H; r++) {
+        for (let col = 0; col < CHAR_W; col++) {
+          const v = parseInt(sprite[r * CHAR_W + col], 16);
+          if (v) R(ctx, flip ? CHAR_W - 1 - col : col, r, 1, 1, CPAL[v]);
+        }
+      }
+      if (spriteCache.size > 200) spriteCache.clear();
+      spriteCache.set(key, c);
+    }
+    return c;
+  }
+
+  // the random outfit turned into a drawing, so the editor starts from what you look like now
+  function spriteFromLook(look) {
+    const c = document.createElement("canvas");
+    c.width = CHAR_W;
+    c.height = CHAR_H;
+    const ctx = c.getContext("2d");
+    drawBody(ctx, 6, CHAR_H - 1, 1, look, false, 0);
+    const d = ctx.getImageData(0, 0, CHAR_W, CHAR_H).data;
+    const rgb = CPAL.map((h) => h && [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+    let out = "";
+    for (let i = 0; i < CHAR_LEN; i++) {
+      if (d[i * 4 + 3] < 128) { out += "0"; continue; }
+      let best = 1;
+      let bestD = Infinity;
+      for (let k = 1; k < 16; k++) {
+        const dd = (rgb[k][0] - d[i * 4]) ** 2 + (rgb[k][1] - d[i * 4 + 1]) ** 2 + (rgb[k][2] - d[i * 4 + 2]) ** 2;
+        if (dd < bestD) { bestD = dd; best = k; }
+      }
+      out += best.toString(16);
+    }
+    return out;
+  }
+
+  function drawAvatar(a, now) {
+    const x = Math.round(a.x);
+    const f = a.face >= 0 ? 1 : -1;
+    const b = Math.round(a.y) - 1;
+    if (validSprite(a.sprite)) {
+      const hop = a.walking && Math.floor(now / 140) % 2 ? 1 : 0; // a little hop while walking
+      g.drawImage(spriteCanvas(a.sprite, f < 0), x - 6, b - CHAR_H + 1 - hop);
+    } else {
+      drawBody(g, x, b, f, a.look, a.walking, now);
+    }
+    drawDoing(a, x, b, f, now);
+  }
+
+  function drawBody(g, x, b, f, look, walking, now) {
+    const hair = HAIR[look[0] % 8];
+    const cloth = CLOTH[look[1] % 8];
+    const acc = look[2] % 4;
+    const step = walking ? Math.floor(now / 140) % 2 : 0;
+
+    // legs
+    R(g, x - 2, b - 2, 2, step ? 2 : 3, INK);
+    R(g, x + 1, b - 2, 2, step ? 3 : 2, INK);
+    if (!walking) R(g, x + 1, b, 2, 1, INK);
+    // body
+    R(g, x - 4, b - 9, 9, 7, INK);
+    R(g, x - 3, b - 8, 7, 5, cloth);
+    if (cloth === RED) {
+      R(g, x - 3, b - 8, 1, 4, "#ffffff");
+      R(g, x + 3, b - 8, 1, 4, "#ffffff");
+      R(g, x - 1, b - 8, 3, 1, "#f4b41a");
+    }
+    // head
+    R(g, x - 4, b - 16, 9, 8, INK);
+    R(g, x - 3, b - 14, 7, 5, SKIN);
+    R(g, x - 3, b - 15, 7, 2, hair);
+    R(g, x - 3, b - 13, 1, 3, hair);
+    R(g, x + 3, b - 13, 1, 3, hair);
+    R(g, f > 0 ? x - 3 : x + 2, b - 13, 2, 4, hair);
+    R(g, x + f, b - 12, 1, 1, INK);
+    R(g, x + 2 * f, b - 12, 1, 1, INK);
+    R(g, x + 2 * f, b - 10, 1, 1, "#ffb3c1");
+    if (acc === 1) {
+      R(g, x - 6, b - 19, 4, 4, INK);
+      R(g, x + 3, b - 19, 4, 4, INK);
+      R(g, x - 5, b - 18, 3, 2, RED);
+      R(g, x + 4, b - 18, 3, 2, RED);
+      R(g, x - 2, b - 18, 5, 2, "#a81c30");
+    } else if (acc === 2) {
+      R(g, x - 4, b - 18, 2, 2, hair);
+      R(g, x + 3, b - 18, 2, 2, hair);
+      R(g, x - 4, b - 17, 1, 1, "#ff8fab");
+      R(g, x + 4, b - 17, 1, 1, "#ff8fab");
+    } else if (acc === 3) {
+      R(g, x + 2 * f - (f < 0 ? 1 : 0), b - 17, 2, 2, "#ff8fab");
+      R(g, x + 2 * f - (f < 0 ? 1 : 0), b - 17, 1, 1, "#ffd166");
+    }
+  }
+
+  function drawDoing(a, x, b, f, now) {
+    // what they are doing
+    const posing = a.pose && now < a.poseUntil;
+    if (posing && a.pose === "water") {
+      const cx = x + f * 6;
+      R(g, cx - 2, b - 11, 5, 4, INK);
+      R(g, cx - 1, b - 10, 3, 2, "#d48c46");
+      R(g, cx + f * 3, b - 12, 2, 1, "#d48c46");
+      if (Math.floor(now / 120) % 2) R(g, cx + f * 4, b - 11, 1, 1, "#4ea8de");
+    } else if (posing && a.pose === "plant") {
+      R(g, x + f * 5, b - 4, 2, 2, "#5c4028");
+    }
+    let top = b - 19;
+    if (a.carry && now < a.carryUntil) {
+      R(g, x - 4, b - 17, 1, 2, SKIN);
+      R(g, x + 4, b - 17, 1, 2, SKIN);
+      drawPlant(g, { ...a.carry, x, status: "bloom", id: 0 }, b - 18, now, true);
+      top = b - 42;
+    } else if (a.carry) {
+      a.carry = null;
+    }
+    if (me && a.sid === me.sid) {
+      R(g, x - 1, top - 3, 3, 1, "#bdb6aa");
+      R(g, x, top - 2, 1, 1, "#bdb6aa");
+    }
+
+    // breath puffs on cold days
+    const month = new Date().getMonth();
+    if ((month >= 10 || month <= 1) && !a.walking && now > a.breathAt) {
+      a.breathAt = now + 5000 + Math.random() * 8000;
+      for (let i = 0; i < 4; i++) {
+        parts.push({ x: x + f * 5, y: b - 11, vx: f * (0.08 + Math.random() * 0.08), vy: -0.04 - Math.random() * 0.04,
+          gr: 0, life: 50 + i * 10, c: i % 2 ? "#e6e3de" : "#f1efea", s: 1 });
+      }
+    }
+  }
+
+  function updateAvatars(dt) {
+    for (const a of avatars.values()) {
+      const dy = a.ty - a.y;
+      if (Math.abs(dy) > 0.4) {
+        const dx = STAIR_X - a.x;
+        if (Math.abs(dx) > 0.6) {
+          const step = Math.sign(dx) * Math.min(Math.abs(dx), WALK_SPEED * dt);
+          a.x += step;
+          a.face = Math.sign(step) || a.face;
+          a.walking = true;
+        } else {
+          a.x = STAIR_X;
+          a.y += Math.sign(dy) * Math.min(Math.abs(dy), WALK_SPEED * dt);
+          a.walking = true;
+        }
+        continue;
+      }
+      a.y = a.ty;
+      const d = a.tx - a.x;
+      if (Math.abs(d) > 0.4) {
+        const step = Math.sign(d) * Math.min(Math.abs(d), WALK_SPEED * dt);
+        a.x += step;
+        a.face = Math.sign(step) || a.face;
+        a.walking = true;
+      } else {
+        a.x = a.tx;
+        a.walking = false;
+        if (a.leaving) {
+          if (a.bubbleEl) a.bubbleEl.remove();
+          avatars.delete(a.sid);
+          continue;
+        }
+        if (a.arrive) {
+          const cb = a.arrive;
+          a.arrive = null;
+          cb();
+        }
+      }
+    }
+  }
+
+  function myAvatar() {
+    return me ? avatars.get(me.sid) : null;
+  }
+
+  function walkTo(x, cb, faceTo, y = FLOOR_Y) {
+    const a = myAvatar();
+    const tx = Math.round(Math.min(FLOOR_X1, Math.max(FLOOR_X0, x)));
+    const ty = floorOf(y);
+    if (!a) { if (cb) cb(); return; }
+    a.tx = tx;
+    a.ty = ty;
+    store.set("fs_pos", { x: tx, y: ty });
+    a.arrive = () => {
+      if (faceTo !== undefined) a.face = Math.sign(faceTo - a.x) || a.face;
+      if (cb) cb();
+    };
+    send({ type: "move", x: tx, y: ty });
+  }
+
+  function standBy(p) {
+    const fy = floorOf(p.y);
+    const x = p.y === fy ? p.x + (myAvatar() && myAvatar().x > p.x ? 10 : -10) : p.x;
+    return { x, y: fy };
+  }
+
+  // ---------- particles & icons ----------
+  function burst(x, y, colors, n, spread = 1, up = 1, gr = 0.03) {
+    for (let i = 0; i < n; i++) {
+      parts.push({
+        x: x + (Math.random() - 0.5) * 8, y,
+        vx: (Math.random() - 0.5) * spread, vy: -Math.random() * up - 0.2,
+        gr, life: 26 + Math.random() * 16, c: colors[i % colors.length], s: i % 5 === 0 ? 2 : 1,
+      });
+    }
+  }
+
+  function rain(x, y) {
+    for (let i = 0; i < 16; i++) {
+      parts.push({
+        x: x + (Math.random() - 0.5) * 10, y: y - Math.random() * 6,
+        vx: (Math.random() - 0.5) * 0.2, vy: 0.3 + Math.random() * 0.4,
+        gr: 0.04, life: 20 + Math.random() * 8, c: i % 3 ? "#4ea8de" : "#90e0ef", s: 1,
+      });
+    }
+  }
+
+  function icon(kind, x, y) {
+    icons.push({ kind, x, y, life: 50 });
+  }
+
+  function drawFx() {
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += p.gr;
+      p.life -= 1;
+      R(g, p.x, p.y, p.s, p.s, p.c);
+      if (p.life <= 0) parts.splice(i, 1);
+    }
+    for (let i = icons.length - 1; i >= 0; i--) {
+      const ic = icons[i];
+      ic.y -= 0.15;
+      ic.life -= 1;
+      const x = Math.round(ic.x);
+      const y = Math.round(ic.y);
+      if (ic.kind === "heart") {
+        R(g, x - 2, y, 2, 2, "#e84a5f");
+        R(g, x + 1, y, 2, 2, "#e84a5f");
+        R(g, x - 1, y + 1, 3, 2, "#e84a5f");
+        R(g, x, y + 3, 1, 1, "#e84a5f");
+      } else if (ic.kind === "drop") {
+        R(g, x, y, 1, 1, "#4ea8de");
+        R(g, x - 1, y + 1, 3, 2, "#4ea8de");
+      } else if (ic.kind === "no") {
+        for (let k = 0; k < 4; k++) {
+          R(g, x - 2 + k, y + k, 1, 1, RED);
+          R(g, x + 1 - k, y + k, 1, 1, RED);
+        }
+      } else {
+        R(g, x, y, 1, 3, "#4b8b3b");
+        R(g, x - 1, y + 1, 3, 1, "#68b054");
+      }
+      if (ic.life <= 0) icons.splice(i, 1);
+    }
+  }
+
+  // ---------- placement ----------
+  function snap(lx, ly, ignoreId) {
+    const roofY = 31 - yOff;
+    if (lx < WALL.x0 - 12 || lx > WALL.x1 + 12 || ly < roofY - 12 || ly > FLOOR_Y + 12) return null;
+    let x = Math.round(Math.min(WALL.x1, Math.max(WALL.x0, lx)));
+    let y = Math.round(ly + 11); // the pointer holds the flower by its middle
+    const k = Math.max(0, Math.min(topStory, Math.floor((FLOOR_Y + 6 - y) / STORY_H)));
+    const fy = FLOOR_Y - k * STORY_H;
+    const sillY = fy - 36;
+    if (Math.abs(y - fy) <= 7) {
+      y = fy;
+    } else if (k >= 1 && Math.abs(y - sillY) <= 5 && x >= 41 && x <= 86) {
+      y = sillY;
+      x = Math.min(80, Math.max(47, x));
+    } else {
+      let bestD = 5;
+      let bestY = null;
+      for (const p of shop.plants) {
+        if (p.id === ignoreId || storyOf(p.y) !== k || p.y === fy || Math.abs(p.x - x) > 40) continue;
+        const d = Math.abs(p.y - y);
+        if (d < bestD) { bestD = d; bestY = p.y; }
+      }
+      if (bestY !== null) y = bestY;
+      y = Math.min(fy - 7, Math.max(fy - 44, y));
+    }
+    const ok = spotAllowed(x, y) &&
+      !shop.plants.some((p) => p.id !== ignoreId && Math.abs(p.x - x) < POT_W && Math.abs(p.y - y) < POT_H);
+    return { x, y, ok };
+  }
+
+  function hasShelf(x, y) {
+    const d = ((FLOOR_Y - y) % STORY_H + STORY_H) % STORY_H;
+    if (d === 0) return false;
+    if (y < FLOOR_Y && d === 36 && x >= 47 && x <= 80) return false;
+    return true;
+  }
+
+  // a little wooden bracket under every pot hung on the wall
+  function shelfUnder(x, y) {
+    if (!hasShelf(x, y)) return;
+    R(g, x - 7, y, 15, 2, "#c08552");
+    R(g, x - 7, y + 2, 15, 1, INK);
+    R(g, x - 5, y + 3, 2, 4, "#7f5539");
+    R(g, x - 3, y + 3, 1, 2, "#7f5539");
+    R(g, x + 4, y + 3, 2, 4, "#7f5539");
+    R(g, x + 3, y + 3, 1, 2, "#7f5539");
+  }
+
+  function drawGhost(now) {
+    if (!mode || !mode.ghost) return;
+    const gh = mode.ghost;
+    g.globalAlpha = 0.55 + 0.2 * Math.sin(now / 200);
+    shelfUnder(gh.x, gh.y);
+    drawPlant(g, { x: gh.x, id: 0, art: mode.art, pot: mode.pot, status: mode.kind === "move" ? mode.status : "bloom" }, gh.y, now, true);
+    if (mode.kind === "plant") drawBadge(gh.x, gh.y, xUser && xUser.avatar);
+    else drawBadge(gh.x, gh.y, (shop.plants.find((p) => p.id === mode.id) || {}).avatar);
+    g.globalAlpha = 1;
+    const c = gh.ok ? "#4b8b3b" : RED;
+    brackets(gh.x, gh.y, c);
+  }
+
+  function brackets(x, y, c) {
+    R(g, x - 8, y - 24, 3, 1, c);
+    R(g, x - 8, y - 24, 1, 3, c);
+    R(g, x + 6, y - 24, 3, 1, c);
+    R(g, x + 8, y - 24, 1, 3, c);
+    R(g, x - 8, y, 3, 1, c);
+    R(g, x - 8, y - 2, 1, 3, c);
+    R(g, x + 6, y, 3, 1, c);
+    R(g, x + 8, y - 2, 1, 3, c);
+  }
+
+  function startPlacing(m) {
+    closePop();
+    closeEmotes();
+    mode = m;
+    mode.ghost = null;
+    $("#b-plant").classList.add("on");
+    cv.style.touchAction = "none"; // fingers drag the flower instead of scrolling the page
+  }
+
+  function stopPlacing(keepCarry = false) {
+    // putting a freshly claimed flower back means it stays where it was
+    if (mode && mode.carry && !keepCarry) { const a = myAvatar(); if (a) a.carry = null; }
+    mode = null;
+    $("#b-plant").classList.remove("on");
+    cv.style.touchAction = "";
+  }
+
+  function confirmPlacing(gh) {
+    const m = mode;
+    stopPlacing(true);
+    if (m.carry) { const a = myAvatar(); if (a && a.carry) a.carryUntil = performance.now() + 20000; }
+    const st = standBy(gh);
+    walkTo(st.x, () => {
+      if (m.kind === "plant") {
+        send({ type: "plant", art: m.art, pot: m.pot, note: m.note, x: gh.x, y: gh.y });
+      } else {
+        send({ type: "relocate", id: m.id, x: gh.x, y: gh.y });
+      }
+      lastTry = { x: gh.x, y: gh.y - 24 };
+    }, gh.x, st.y);
+  }
+  let lastTry = null;
+
+  // ---------- hit testing ----------
+  const PROPS = [
+    { id: "seedbox", x: 40, y: 120, w: 22, h: 17 },
+    { id: "donut", x: 62, y: 127, w: 15, h: 10 },
+    { id: "pot", x: 76, y: 122, w: 20, h: 14 },
+    { id: "cat", x: 95, y: 123, w: 18, h: 14 },
+    { id: "board", x: 45, y: 74, w: 16, h: 20 },
+    { id: "bowl", x: 88, y: 51, w: 16, h: 16 },
+    { id: "lamp", x: 108, y: 50, w: 13, h: 8 },
+    { id: "poster", x: 64, y: 107, w: 12, h: 15 },
+  ];
+
+  function hitTest(lx, ly) {
+    const roofY = 31 - yOff;
+    const list = [...avatars.values()].reverse();
+    for (const a of list) {
+      if (a.leaving) continue;
+      if (lx >= a.x - 5 && lx <= a.x + 5 && ly >= a.y - 20 && ly <= a.y) return { kind: "avatar", a };
+    }
+    for (let i = shop.plants.length - 1; i >= 0; i--) {
+      const p = shop.plants[i];
+      if (p.y - 16 < roofY) continue;
+      if (lx >= p.x - 6 && lx <= p.x + 6 && ly >= p.y - 23 && ly <= p.y + 1) return { kind: "plant", p };
+    }
+    for (const pr of PROPS) {
+      if (lx >= pr.x && lx <= pr.x + pr.w && ly >= pr.y && ly <= pr.y + pr.h) return { kind: "prop", id: pr.id };
+    }
+    return null;
+  }
+
+  function inBuilding(lx, ly) {
+    const roofY = 31 - yOff;
+    return lx >= 3 && lx <= 311 && ly >= roofY - 12 && ly <= GY + 1;
+  }
+
+  function toScene(clientX, clientY) {
+    const r = shell.getBoundingClientRect();
+    const sx = r.width / W;
+    const sy = r.height / H;
+    return { lx: (clientX - r.left) / sx, ly: (clientY - r.top) / sy - yOff, rect: r, s: sx };
+  }
+
+  function toClient(lx, ly) {
+    const r = shell.getBoundingClientRect();
+    const sx = r.width / W;
+    const sy = r.height / H;
+    return { x: r.left + lx * sx, y: r.top + (ly + yOff) * sy };
+  }
+
+  // ---------- popovers ----------
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  }
+
+  // panels stay at the pixel font's native 12px on every screen
+  function uiZoom() {
+    return 1;
+  }
+
+  function placePanel(el, cx, cy) {
+    el.classList.add("open");
+    const z = uiZoom(el);
+    const w = el.offsetWidth * z;
+    const h = el.offsetHeight * z;
+    let left = Math.round(cx - w / 2);
+    let top = Math.round(cy - h - 12);
+    left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
+    if (top < 8) top = Math.min(window.innerHeight - h - 8, Math.round(cy + 16));
+    el.style.left = left + "px";
+    el.style.top = top + "px";
+  }
+
+  function closePop() {
+    pop.classList.remove("open");
+    pop.innerHTML = "";
+    popFor = null;
+  }
+
+  function openPlantPop(p) {
+    closeEmotes();
+    popFor = { kind: "plant", id: p.id };
+    const mine = me && me.owner && p.owner === me.owner;
+    pop.innerHTML = `
+      <div class="pop-head">
+        <div class="pop-art-slot"></div>
+        <div class="pop-info">
+          ${p.handle
+            ? `<a class="who" href="https://x.com/${encodeURIComponent(p.handle)}" target="_blank" rel="noopener">
+                ${p.avatar ? `<img class="av" src="${esc(avatarSrc(p.avatar))}" alt="" />` : ""}
+                <span><b>${esc(p.plantedBy || p.handle)}</b><br /><span class="muted">@${esc(p.handle)}</span></span></a>`
+            : `<b>${esc(p.plantedBy || "路人")}</b>`}
+          ${p.note ? `<div class="pop-note">${esc(p.note)}</div>` : ""}
+          ${p.claimedBy ? `<div class="muted" style="margin-top:4px">${ico("flower")} ${esc(p.claimedBy)} 认领了</div>` : ""}
+          ${p.water ? `<div class="muted" style="margin-top:4px">${ico("drop")} ${p.water}</div>` : ""}
+        </div>
+        <button class="x-btn" data-a="close" aria-label="关闭">×</button>
+      </div>
+      <div class="row">
+        <button class="cta ${p.status === "bloom" ? "light" : ""}" data-a="water">${ico("drop")} 浇水</button>
+        ${p.status === "bloom" && !mine && !p.claimedBy ? `<button class="cta grow" data-a="claim">${ico("flower")} 认领</button>` : ""}
+        ${mine ? `<button class="cta light icon" data-a="move" aria-label="挪位置">↔</button>` : ""}
+      </div>`;
+    const art = miniCanvas(p.art, p.pot, p.status);
+    art.className = "pop-art";
+    pop.querySelector(".pop-art-slot").replaceWith(art);
+    pop.onclick = (e) => {
+      const btn = e.target.closest("[data-a]");
+      if (!btn) return;
+      const a = btn.dataset.a;
+      const cur = shop.plants.find((q) => q.id === p.id);
+      closePop();
+      if (!cur) return;
+      const st = standBy(cur);
+      if (a === "water") walkTo(st.x, () => send({ type: "water", id: cur.id }), cur.x, st.y);
+      else if (a === "claim") walkTo(st.x, () => send({ type: "claim", id: cur.id }), cur.x, st.y);
+      else if (a === "move") startPlacing({ kind: "move", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status });
+    };
+    const c = toClient(p.x, p.y - 24);
+    placePanel(pop, c.x, c.y);
+  }
+
+  function ledgerLine(e) {
+    const a = `<b>${esc(e.actor)}</b>`;
+    const t = `<b>${esc(e.target || "路人")}</b>`;
+    if (e.kind === "plant") return `${ico("seed")} ${a} 种下一盆花`;
+    if (e.kind === "water") return e.actor === e.target ? `${ico("drop")} ${a} 给自己的花浇了水` : `${ico("drop")} ${a} 给 ${t} 的花浇了水`;
+    return `${ico("flower")} ${a} 认领了 ${t} 的花`;
+  }
+
+  function openLedger() {
+    closeEmotes();
+    popFor = { kind: "ledger" };
+    pop.innerHTML = `
+      <div class="pop-head">
+        <div class="pop-info">${ico("seed")} ${shop.stats.seeds}　${ico("flower")} ${shop.stats.claimed}　(｡･ω･｡) ${shop.stats.online || 1}</div>
+        <button class="x-btn" data-a="close" aria-label="关闭">×</button>
+      </div>
+      <div class="ledger">${shop.ledger.map((e) => `<div>${ledgerLine(e)}</div>`).join("")}</div>`;
+    pop.onclick = (e) => { if (e.target.closest("[data-a=close]")) closePop(); };
+    const c = toClient(53, 75);
+    placePanel(pop, c.x, c.y);
+  }
+
+  function closeEmotes() {
+    emotesEl.classList.remove("open");
+  }
+
+  // your name is kept in this browser and shown to everyone under your little person
+  let nameFlashUntil = 0;
+  function setName(name) {
+    name = Array.from(name.trim()).slice(0, 12).join("");
+    if (name === myName) return false;
+    myName = name;
+    store.set("fs_name", myName);
+    const a = myAvatar();
+    if (a) a.name = myName || "路人";
+    send({ type: "profile", name: myName || "路人", look: myLook });
+    nameFlashUntil = performance.now() + 2500;
+    return true;
+  }
+
+  function openEmotes(cx, cy) {
+    closePop();
+    emotesEl.innerHTML =
+      `<form class="rename"><input class="inp" maxlength="12" placeholder="路人" aria-label="名字" value="${esc(myName)}" />` +
+      `<button class="cta icon" aria-label="改名">${ico("ok")}</button></form>` +
+      EMOTES.map((e, i) => `<button data-e="${i}">${esc(e)}</button>`).join("") +
+      `<button data-e="look" >换装</button>` +
+      `<button data-e="draw" >画自己</button>`;
+    const form = emotesEl.querySelector(".rename");
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      if (setName(form.querySelector("input").value)) tone([659, 988], 0.05);
+      form.querySelector("input").blur();
+    };
+    emotesEl.onclick = (ev) => {
+      const b = ev.target.closest("button[data-e]");
+      if (!b) return;
+      if (b.dataset.e === "draw") {
+        openCharEditor();
+        return;
+      }
+      if (b.dataset.e === "look") {
+        // a new random outfit, which also takes off a drawn character
+        myLook = [rand(8), rand(8), rand(4)];
+        store.set("fs_look", myLook);
+        setSprite("");
+        const a = myAvatar();
+        if (a) a.look = myLook;
+        send({ type: "profile", look: myLook, sprite: "" });
+        tone([523, 784], 0.05);
+        return;
+      }
+      const i = Number(b.dataset.e);
+      showBubble(myAvatar(), i);
+      send({ type: "emote", e: i });
+      closeEmotes();
+    };
+    placePanel(emotesEl, cx, cy);
+  }
+
+  function showBubble(a, i) {
+    if (!a || !EMOTES[i]) return;
+    a.bubble = EMOTES[i];
+    a.bubbleUntil = performance.now() + 3500;
+  }
+
+  // ---------- flower editor ----------
+  const ed = { art: null, color: 3, pot: 0, drawing: false, erase: false };
+
+  function openEditor() {
+    closePop();
+    closeEmotes();
+    if (mode) stopPlacing();
+    const start = typeof lastArt === "string" && lastArt.length === ART_LEN ? lastArt
+      : (templates[rand(templates.length)] || { art: "0".repeat(ART_LEN) }).art;
+    ed.art = start.split("");
+    editor.innerHTML = `
+      <div class="ed-tpl" id="ed-tpl"></div>
+      <div class="ed-main">
+        <canvas id="ed-grid" width="176" height="352"></canvas>
+        <div class="ed-side">
+          <div class="ed-pal" id="ed-pal"></div>
+          <div class="ed-pots" id="ed-pots"></div>
+          <div class="ed-fields">
+            <input class="inp" id="ed-name" maxlength="12" placeholder="署名" value="${esc(myName)}" />
+            <input class="inp" id="ed-note" maxlength="24" placeholder="字条" />
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <button class="cta light" id="ed-cancel" aria-label="关闭">×</button>
+        <button class="cta grow" id="ed-place">放进花铺</button>
+      </div>`;
+
+    const tpl = editor.querySelector("#ed-tpl");
+    const blank = { key: "blank", art: "0".repeat(ART_LEN) };
+    for (const t of [...templates, blank]) {
+      const b = document.createElement("button");
+      b.title = t.name || "";
+      b.appendChild(miniCanvas(t.art, ed.pot));
+      b.onclick = () => { ed.art = t.art.split(""); renderGrid(); };
+      tpl.appendChild(b);
+    }
+
+    const pal = editor.querySelector("#ed-pal");
+    for (let i = 0; i < 16; i++) {
+      const b = document.createElement("button");
+      if (i === 0) b.className = "erase";
+      else b.style.background = PAL[i];
+      b.setAttribute("aria-label", i === 0 ? "橡皮" : "颜色 " + i);
+      if (i === ed.color) b.classList.add("sel");
+      b.onclick = () => {
+        ed.color = i;
+        pal.querySelectorAll("button").forEach((x) => x.classList.remove("sel"));
+        b.classList.add("sel");
+      };
+      pal.appendChild(b);
+    }
+
+    const pots = editor.querySelector("#ed-pots");
+    POTS.forEach((_, i) => {
+      const b = document.createElement("button");
+      const c = document.createElement("canvas");
+      c.width = 11;
+      c.height = 8;
+      drawPot(c.getContext("2d"), 5, 8, i);
+      b.appendChild(c);
+      b.setAttribute("aria-label", "花盆 " + (i + 1));
+      if (i === ed.pot) b.classList.add("sel");
+      b.onclick = () => {
+        ed.pot = i;
+        pots.querySelectorAll("button").forEach((x) => x.classList.remove("sel"));
+        b.classList.add("sel");
+        renderGrid();
+      };
+      pots.appendChild(b);
+    });
+
+    const grid = editor.querySelector("#ed-grid");
+    const paint = (e) => {
+      const r = grid.getBoundingClientRect();
+      const c = Math.floor(((e.clientX - r.left) / r.width) * ART_W);
+      const row = Math.floor(((e.clientY - r.top) / r.height) * (ART_H + 7));
+      if (c < 0 || c >= ART_W || row < 0 || row >= ART_H) return;
+      const v = (ed.erase ? 0 : ed.color).toString(16);
+      if (ed.art[row * ART_W + c] !== v) {
+        ed.art[row * ART_W + c] = v;
+        renderGrid();
+      }
+    };
+    grid.addEventListener("pointerdown", (e) => {
+      ed.drawing = true;
+      ed.erase = e.button === 2;
+      grid.setPointerCapture(e.pointerId);
+      paint(e);
+    });
+    grid.addEventListener("pointermove", (e) => { if (ed.drawing) paint(e); });
+    grid.addEventListener("pointerup", () => { ed.drawing = false; });
+    grid.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    editor.querySelector("#ed-cancel").onclick = closeEditor;
+    editor.querySelector("#ed-place").onclick = () => {
+      const art = ed.art.join("");
+      const filled = ed.art.filter((v) => v !== "0").length;
+      if (filled < 3) {
+        grid.classList.remove("shake");
+        void grid.offsetWidth;
+        grid.classList.add("shake");
+        return;
+      }
+      const name = editor.querySelector("#ed-name").value.trim();
+      const note = editor.querySelector("#ed-note").value.trim();
+      setName(name);
+      lastArt = art;
+      store.set("fs_art", art);
+      closeEditor();
+      startPlacing({ kind: "plant", art, pot: ed.pot, note });
+    };
+
+    // the drawing grid shrinks on small screens, one whole pixel per cell at a time
+    const z = uiZoom(editor);
+    const cell = Math.max(6, Math.min(16, Math.floor((window.innerHeight / z - 130) / (ART_H + 7)),
+      Math.floor((window.innerWidth / z - 160) / ART_W)));
+    grid.style.width = ART_W * cell + "px";
+    grid.style.height = (ART_H + 7) * cell + "px";
+
+    editor.classList.add("open");
+    editor.style.maxWidth = Math.floor((window.innerWidth - 20) / z) + "px";
+    editor.style.maxHeight = Math.floor((window.innerHeight - 20) / z) + "px";
+    editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth * z) / 2)) + "px";
+    editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight * z) / 2)) + "px";
+    renderGrid();
+  }
+
+  // ---------- character editor ----------
+  const ch = { art: null, color: 1, drawing: false, erase: false };
+
+  function setSprite(sprite) {
+    mySprite = validSprite(sprite) ? sprite : "";
+    store.set("fs_sprite", mySprite);
+    const a = myAvatar();
+    if (a) a.sprite = mySprite;
+  }
+
+  function openCharEditor() {
+    closePop();
+    closeEmotes();
+    if (mode) stopPlacing();
+    const draft = store.get("fs_sprite_draft", "");
+    ch.art = (mySprite || (validSprite(draft) ? draft : spriteFromLook(myLook))).split("");
+    editor.innerHTML = `
+      <div class="ed-main">
+        <canvas id="ch-grid" width="${CHAR_W * 16}" height="${CHAR_H * 16}"></canvas>
+        <div class="ed-side">
+          <div class="ed-pal" id="ch-pal"></div>
+          <div class="ch-prev"><canvas width="${CHAR_W * 2 + 3}" height="${CHAR_H + 2}"></canvas></div>
+          <button class="cta light" id="ch-reset">原来的样子</button>
+          <button class="cta light" id="ch-clear">清空</button>
+        </div>
+      </div>
+      <div class="row">
+        <button class="cta light" id="ch-cancel" aria-label="关闭">×</button>
+        <button class="cta grow" id="ch-wear">换上</button>
+      </div>`;
+
+    const pal = editor.querySelector("#ch-pal");
+    for (let i = 0; i < 16; i++) {
+      const b = document.createElement("button");
+      if (i === 0) b.className = "erase";
+      else b.style.background = CPAL[i];
+      b.setAttribute("aria-label", i === 0 ? "橡皮" : "颜色 " + i);
+      if (i === ch.color) b.classList.add("sel");
+      b.onclick = () => {
+        ch.color = i;
+        pal.querySelectorAll("button").forEach((x) => x.classList.remove("sel"));
+        b.classList.add("sel");
+      };
+      pal.appendChild(b);
+    }
+
+    const grid = editor.querySelector("#ch-grid");
+    const paint = (e) => {
+      const r = grid.getBoundingClientRect();
+      const c = Math.floor(((e.clientX - r.left) / r.width) * CHAR_W);
+      const row = Math.floor(((e.clientY - r.top) / r.height) * CHAR_H);
+      if (c < 0 || c >= CHAR_W || row < 0 || row >= CHAR_H) return;
+      const v = (ch.erase ? 0 : ch.color).toString(16);
+      if (ch.art[row * CHAR_W + c] !== v) {
+        ch.art[row * CHAR_W + c] = v;
+        renderCharGrid();
+      }
+    };
+    grid.addEventListener("pointerdown", (e) => {
+      ch.drawing = true;
+      ch.erase = e.button === 2;
+      try { grid.setPointerCapture(e.pointerId); } catch {}
+      paint(e);
+    });
+    grid.addEventListener("pointermove", (e) => { if (ch.drawing) paint(e); });
+    grid.addEventListener("pointerup", () => {
+      ch.drawing = false;
+      store.set("fs_sprite_draft", ch.art.join(""));
+    });
+    grid.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    editor.querySelector("#ch-reset").onclick = () => { ch.art = spriteFromLook(myLook).split(""); renderCharGrid(); };
+    editor.querySelector("#ch-clear").onclick = () => { ch.art = "0".repeat(CHAR_LEN).split(""); renderCharGrid(); };
+    editor.querySelector("#ch-cancel").onclick = closeEditor;
+    editor.querySelector("#ch-wear").onclick = () => {
+      const art = ch.art.join("");
+      if (ch.art.filter((v) => v !== "0").length < 8) {
+        grid.classList.remove("shake");
+        void grid.offsetWidth;
+        grid.classList.add("shake");
+        return;
+      }
+      setSprite(art);
+      store.set("fs_sprite_draft", art);
+      send({ type: "profile", sprite: art });
+      closeEditor();
+      const a = myAvatar();
+      if (a) icon("heart", a.x, a.y - 24);
+      tone([523, 659, 784], 0.05);
+    };
+
+    // one whole screen pixel per cell, as large as the screen allows
+    const cell = Math.max(8, Math.min(18, Math.floor((window.innerHeight - 110) / CHAR_H),
+      Math.floor((window.innerWidth - 160) / CHAR_W)));
+    grid.style.width = CHAR_W * cell + "px";
+    grid.style.height = CHAR_H * cell + "px";
+
+    editor.classList.add("open");
+    editor.style.maxWidth = window.innerWidth - 20 + "px";
+    editor.style.maxHeight = window.innerHeight - 20 + "px";
+    editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth) / 2)) + "px";
+    editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight) / 2)) + "px";
+    renderCharGrid();
+  }
+
+  function renderCharGrid() {
+    const grid = editor.querySelector("#ch-grid");
+    if (!grid) return;
+    const ctx = grid.getContext("2d");
+    const cell = 16;
+    ctx.imageSmoothingEnabled = false;
+    for (let r = 0; r < CHAR_H; r++) {
+      for (let c = 0; c < CHAR_W; c++) {
+        ctx.fillStyle = (r + c) % 2 ? "#f4f1ec" : "#fbfaf7";
+        ctx.fillRect(c * cell, r * cell, cell, cell);
+      }
+    }
+    const art = ch.art.join("");
+    ctx.drawImage(spriteCanvas(art, false), 0, 0, CHAR_W * cell, CHAR_H * cell);
+    ctx.fillStyle = "rgba(38,34,30,0.08)";
+    for (let c = 1; c < CHAR_W; c++) ctx.fillRect(c * cell, 0, 1, CHAR_H * cell);
+    for (let r = 1; r < CHAR_H; r++) ctx.fillRect(0, r * cell, CHAR_W * cell, 1);
+    // the middle column is where you stand
+    ctx.fillStyle = "rgba(230,0,18,0.25)";
+    ctx.fillRect(6 * cell, CHAR_H * cell - 2, cell, 2);
+
+    // facing both ways, the way others will see you walk about
+    const prev = editor.querySelector(".ch-prev canvas");
+    const p = prev.getContext("2d");
+    p.clearRect(0, 0, prev.width, prev.height);
+    p.fillStyle = WALL_COL;
+    p.fillRect(0, 0, prev.width, prev.height);
+    p.drawImage(spriteCanvas(art, false), 0, 1);
+    p.drawImage(spriteCanvas(art, true), CHAR_W + 3, 1);
+    p.fillStyle = INK;
+    p.fillRect(0, CHAR_H + 1, prev.width, 1);
+  }
+
+  function renderGrid() {
+    const grid = editor.querySelector("#ed-grid");
+    if (!grid) return;
+    const ctx = grid.getContext("2d");
+    const cell = 16;
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, grid.width, grid.height);
+    for (let r = 0; r < ART_H; r++) {
+      for (let c = 0; c < ART_W; c++) {
+        ctx.fillStyle = (r + c) % 2 ? "#f4f1ec" : "#fbfaf7";
+        ctx.fillRect(c * cell, r * cell, cell, cell);
+      }
+    }
+    const art = ed.art.join("");
+    const mini = miniCanvas(art, ed.pot);
+    ctx.drawImage(mini, 0, 0, ART_W * cell, (ART_H + 7) * cell);
+    ctx.fillStyle = "rgba(38,34,30,0.08)";
+    for (let c = 1; c < ART_W; c++) ctx.fillRect(c * cell, 0, 1, ART_H * cell);
+    for (let r = 1; r <= ART_H; r++) ctx.fillRect(0, r * cell, ART_W * cell, 1);
+  }
+
+  function closeEditor() {
+    editor.classList.remove("open");
+    editor.innerHTML = "";
+    ed.drawing = false;
+  }
+
+  // ---------- sill of claimed flowers ----------
+  function renderSill() {
+    sillEl.innerHTML = "";
+    for (const f of sill) {
+      if (typeof f.art !== "string" || f.art.length !== ART_LEN) continue;
+      const c = miniCanvas(f.art, f.pot || 0);
+      c.title = (f.plantedBy || "路人") + (f.note ? " · " + f.note : "");
+      sillEl.appendChild(c);
+    }
+  }
+
+  // ---------- butterflies on the blank page ----------
+  // Clicking the white space releases a butterfly that every visitor sees. It wanders the
+  // screen for a few minutes, visiting blooming flowers in the shop, then flies away.
+
+  // Conway's Game of Life gliders, switched off for now:
+  /*
+  const CELL = 3;
+  const GEN_MS = 70;
+  let life = new Map();
+  let lifeClock = 0;
+
+  function addGlider(sx, sy, c, d) {
+    const cx = Math.round(sx / CELL);
+    const cy = Math.round(sy / CELL);
+    const left = d === 0 || d === 2;
+    const up = d < 2;
+    for (const [x, y] of [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]]) {
+      const gx = left ? 2 - x : x;
+      const gy = up ? 2 - y : y;
+      life.set((cx + gx - 1) + "," + (cy + gy - 1), c);
+    }
+  }
+
+  function lifeStep(bounds) {
+    if (!life.size) return;
+    const counts = new Map();
+    for (const [k, c] of life) {
+      const i = k.indexOf(",");
+      const x = +k.slice(0, i);
+      const y = +k.slice(i + 1);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nk = (x + dx) + "," + (y + dy);
+          let e = counts.get(nk);
+          if (!e) { e = { n: 0, c: [] }; counts.set(nk, e); }
+          e.n++;
+          if (e.c.length < 3) e.c.push(c);
+        }
+      }
+    }
+    const next = new Map();
+    for (const [k, e] of counts) {
+      const alive = life.has(k);
+      if (e.n === 3 || (alive && e.n === 2)) {
+        const i = k.indexOf(",");
+        const x = +k.slice(0, i);
+        const y = +k.slice(i + 1);
+        if (x < bounds.x0 || x > bounds.x1 || y < bounds.y0 || y > bounds.y1) continue;
+        let col = alive ? life.get(k) : e.c[0];
+        if (!alive && e.c[1] === e.c[2]) col = e.c[1];
+        next.set(k, col);
+      }
+    }
+    life = next.size > 5000 ? new Map() : next;
+  }
+  */
+
+  const FLY_MS = 5 * 60 * 1000;
+  const flies = [];
+
+  function hash(n) {
+    const v = Math.sin(n * 12.9898) * 43758.5453;
+    return v - Math.floor(v);
+  }
+
+  function addFly(x, y, c, d) {
+    const seed = hash(x * 3.1 + y * 7.7 + c * 13.3);
+    const dx = d === 1 || d === 3 ? 1 : -1;
+    const dy = d < 2 ? -1 : 1;
+    flies.push({
+      x, y, ang: Math.atan2(dy, dx), sp: 0.014 + seed * 0.008, c: GLOW[c % GLOW.length],
+      seed, ph: seed * 6, born: performance.now(), tx: x + dx * 30, ty: y + dy * 20, leg: -1,
+    });
+    if (flies.length > 60) flies.shift();
+  }
+
+  // every few seconds pick somewhere new: usually a blooming flower, sometimes anywhere on screen
+  function flyTarget(f, leg, view) {
+    const r = hash(f.seed * 100 + leg);
+    const blooms = shop.plants.filter((p) => p.status === "bloom");
+    if (leg > 0 && blooms.length && r < 0.6) {
+      const p = blooms[Math.floor(hash(f.seed * 37 + leg * 1.7) * blooms.length)];
+      return { x: p.x + (r - 0.3) * 10, y: p.y - 26 };
+    }
+    return {
+      x: view.x0 + 10 + hash(f.seed * 53 + leg) * Math.max(1, view.x1 - view.x0 - 20),
+      y: view.y0 + 10 + hash(f.seed * 71 + leg) * Math.max(1, view.y1 - view.y0 - 20),
+    };
+  }
+
+  function moveFly(f, now, dt, view) {
+    const age = now - f.born;
+    const leaving = age > FLY_MS;
+    if (leaving) {
+      f.tx = f.x < (view.x0 + view.x1) / 2 ? view.x0 - 80 : view.x1 + 80;
+      f.ty = f.y - 40;
+    } else {
+      const leg = Math.floor(age / 9000);
+      if (leg !== f.leg) {
+        f.leg = leg;
+        const t = flyTarget(f, leg, view);
+        f.tx = t.x;
+        f.ty = t.y;
+      }
+    }
+    const dist = Math.hypot(f.tx - f.x, f.ty - f.y);
+    let diff = Math.atan2(f.ty - f.y, f.tx - f.x) - f.ang;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    const flutter = Math.sin(now / 300 + f.ph) * 1.6 + Math.sin(now / 770 + f.ph * 2);
+    f.ang += diff * Math.min(1, (dist < 10 ? 0.002 : 0.005) * dt) + flutter * 0.002 * dt;
+    const sp = f.sp * (dist < 10 && !leaving ? 0.6 : 1);
+    f.x += Math.cos(f.ang) * sp * dt;
+    f.y += Math.sin(f.ang) * sp * dt + Math.sin(now / 180 + f.ph) * 0.05;
+    return leaving && (f.x < view.x0 - 40 || f.x > view.x1 + 40);
+  }
+
+  function spawnAt(lx, ly, kind, c, d, local) {
+    addFly(lx, ly, c, d); // gliders ("g") are off, so everything becomes a butterfly
+    if (local) {
+      tone([880, 1175], 0.04, 0.012);
+      send({ type: "spawn", kind: "b", x: Math.round(lx), y: Math.round(ly), c, d });
+    }
+  }
+
+  function spawnFromClick(lx, ly) {
+    const d = (ly < 100 ? 0 : 2) + (lx < 160 ? 0 : 1);
+    spawnAt(lx, ly, "b", rand(16), d, true);
+  }
+
+  function drawSky(now, dt) {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (sky.width !== vw || sky.height !== vh) {
+      sky.width = vw;
+      sky.height = vh;
+    }
+    sg.clearRect(0, 0, vw, vh);
+    const r = shell.getBoundingClientRect();
+    const sx = r.width / W;
+    const sy = r.height / H;
+    const ox = r.left;
+    const oy = r.top;
+    const view = { x0: -ox / sx, x1: (vw - ox) / sx, y0: -oy / sy - yOff, y1: (vh - oy) / sy - yOff };
+
+    const p = Math.max(1, Math.round(sx));
+    if (isNight()) {
+      // a scatter of stars on the dark page, never over the building
+      const bx0 = ox + 3 * sx;
+      const bx1 = ox + 311 * sx;
+      const by0 = oy + (31 - 31) * sy;
+      for (let i = 0; i < 90; i++) {
+        const x = Math.floor(((i * 7919) % 1000) / 1000 * vw);
+        const y = Math.floor(((i * 104729) % 997) / 997 * vh);
+        if (x > bx0 - 6 && x < bx1 + 6 && y > by0 - 6) continue;
+        if ((Math.floor(now / 700) + i * 3) % 11 === 0) continue; // twinkle
+        sg.fillStyle = i % 9 === 0 ? "#fdf0c2" : "#9aa3c7";
+        const sz = i % 13 === 0 ? 2 * p : Math.max(1, Math.round(p * 0.6));
+        sg.fillRect(x, y, sz, sz);
+      }
+    }
+    for (let i = flies.length - 1; i >= 0; i--) {
+      const f = flies[i];
+      if (moveFly(f, now, dt, view)) {
+        flies.splice(i, 1);
+        continue;
+      }
+      const X = Math.round((ox + f.x * sx) / p) * p;
+      const Y = Math.round((oy + (f.y + yOff) * sy) / p) * p;
+      const wing = Math.floor(now / 110 + f.ph) % 2;
+      sg.fillStyle = INK;
+      sg.fillRect(X, Y, p, p * 3);
+      sg.fillStyle = f.c;
+      if (wing) {
+        sg.fillRect(X - p * 2, Y - p, p * 2, p * 2);
+        sg.fillRect(X + p, Y - p, p * 2, p * 2);
+        sg.fillRect(X - p, Y + p, p, p);
+        sg.fillRect(X + p, Y + p, p, p);
+      } else {
+        sg.fillRect(X - p, Y, p, p * 2);
+        sg.fillRect(X + p, Y, p, p * 2);
+      }
+    }
+  }
+
+  // ---------- server sync ----------
+  function send(o) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
+  }
+
+  function applyState(s) {
+    if (!s || !Array.isArray(s.plants)) return;
+    shop = s;
+    if (mode && mode.kind === "move" && !shop.plants.some((p) => p.id === mode.id)) stopPlacing();
+    if (popFor && popFor.kind === "plant") {
+      const p = shop.plants.find((q) => q.id === popFor.id);
+      if (!p) closePop();
+      else openPlantPop(p);
+    }
+  }
+
+  function plantSpot(p) {
+    return { x: p.x, y: p.y };
+  }
+
+  function onEvent(ev, prevPlants) {
+    const now = performance.now();
+    const actor = avatars.get(ev.actor);
+    const mine = me && ev.actor === me.sid;
+    const p = shop.plants.find((q) => q.id === ev.id) || (prevPlants || []).find((q) => q.id === ev.id);
+    const spot = p ? plantSpot(p) : null;
+    if (actor && spot) actor.face = Math.sign(spot.x - actor.x) || actor.face;
+
+    if (ev.kind === "plant" && spot) {
+      if (actor) { actor.pose = "plant"; actor.poseUntil = now + 800; }
+      burst(spot.x, spot.y - 8, ["#4b8b3b", dominant(p.art)], 14);
+      icon("sprout", spot.x, spot.y - 20);
+      if (mine) tone([392, 523, 659]);
+    } else if (ev.kind === "water" && spot) {
+      if (actor) { actor.pose = "water"; actor.poseUntil = now + 1500; }
+      rain(spot.x, spot.y - 26);
+      icon("drop", spot.x, spot.y - 26);
+      if (mine) tone([523, 659, 784], 0.05);
+    } else if (ev.kind === "claim" && ev.plant) {
+      const sp = plantSpot(ev.plant);
+      burst(sp.x, sp.y - 14, [dominant(ev.plant.art), "#ffd166"], 20, 1.2, 1.4);
+      icon("heart", sp.x, sp.y - 26);
+      catAwakeUntil = now + 3500;
+      if (actor) {
+        actor.carry = { art: ev.plant.art, pot: ev.plant.pot };
+        actor.carryUntil = now + 9000;
+        icon("heart", actor.x, actor.y - 46);
+      }
+      if (mine) {
+        // the flower is yours now: carry it about until you set it down somewhere
+        const cur = shop.plants.find((q) => q.id === ev.id);
+        if (cur && actor) {
+          actor.carryUntil = Infinity;
+          startPlacing({ kind: "move", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status, carry: true });
+        }
+        tone([523, 659, 784, 1046], 0.07);
+        sill.unshift({ art: ev.plant.art, pot: ev.plant.pot, plantedBy: ev.plant.plantedBy, note: ev.plant.note });
+        sill = sill.slice(0, 8);
+        store.set("fs_sill", sill);
+        renderSill();
+      }
+    } else if (ev.kind === "relocate" && spot) {
+      if (actor) actor.carry = null; // set down
+      burst(spot.x, spot.y - 12, ["#ffd166", "#ffffff"], 10);
+    }
+  }
+
+  // signed in with X: the shop keeps your character, so take whatever it has
+  function adoptSelf(p, withPos) {
+    myName = p.name === "路人" ? "" : p.name || "";
+    store.set("fs_name", myName);
+    if (Array.isArray(p.look)) { myLook = p.look; store.set("fs_look", myLook); }
+    mySprite = validSprite(p.sprite) ? p.sprite : "";
+    store.set("fs_sprite", mySprite);
+    if (withPos && Number.isFinite(p.x) && Number.isFinite(p.y)) store.set("fs_pos", { x: p.x, y: p.y });
+    const a = myAvatar();
+    if (a) { a.name = myName || "路人"; a.look = myLook; a.sprite = mySprite; }
+  }
+
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    ws = new WebSocket(`${proto}//${location.host}/ws`);
+    ws.onopen = () => {
+      const pos = store.get("fs_pos", null);
+      send({ type: "hello", vid, name: myName || "路人", look: myLook, sprite: mySprite, ...(pos && { x: pos.x, y: pos.y }) });
+    };
+    ws.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m.type === "welcome") {
+        me = { sid: m.you.sid, owner: m.you.owner };
+        if (m.you.synced) adoptSelf(m.you, true);
+        for (const a of avatars.values()) if (a.bubbleEl) a.bubbleEl.remove();
+        avatars.clear();
+        for (const p of m.peers) avatars.set(p.sid, makeAvatar(p, false));
+        const mine = makeAvatar({ ...m.you, look: myLook, sprite: mySprite }, true);
+        avatars.set(me.sid, mine);
+        applyState(m.state);
+        if (!store.get("fs_pos", null)) walkTo(40 + rand(60)); // first visit: walk in from the door
+      } else if (m.type === "self") {
+        adoptSelf(m, false);
+      } else if (m.type === "peer") {
+        const a = avatars.get(m.peer.sid);
+        if (a) { a.name = m.peer.name; a.look = m.peer.look; a.avatar = m.peer.avatar || ""; a.sprite = validSprite(m.peer.sprite) ? m.peer.sprite : ""; }
+        else avatars.set(m.peer.sid, makeAvatar(m.peer, true));
+      } else if (m.type === "leave") {
+        const a = avatars.get(m.sid);
+        if (a) { a.tx = 20; a.ty = GY; a.leaving = true; a.arrive = null; }
+      } else if (m.type === "move") {
+        const a = avatars.get(m.sid);
+        if (a) { a.tx = m.x; if (Number.isFinite(m.y)) a.ty = m.y; a.leaving = false; }
+      } else if (m.type === "emote") {
+        showBubble(avatars.get(m.sid), m.e);
+      } else if (m.type === "poke") {
+        const to = avatars.get(m.to);
+        const from = avatars.get(m.from);
+        if (to) icon("heart", to.x, to.y - 26);
+        if (from && to) from.face = Math.sign(to.x - from.x) || from.face;
+        if (me && m.to === me.sid) tone([784, 988], 0.05);
+      } else if (m.type === "spawn") {
+        spawnAt(m.x, m.y, m.kind, m.c, m.d, false);
+      } else if (m.type === "state") {
+        const prev = shop.plants;
+        applyState(m.state);
+        if (m.event) onEvent(m.event, prev);
+      } else if (m.type === "error") {
+        const a = myAvatar();
+        const at = lastTry || (a ? { x: a.x, y: GY - 26 } : { x: 160, y: 100 });
+        icon("no", at.x, at.y);
+        lastTry = null;
+        if (a && !mode) a.carry = null;
+        tone([220, 165], 0.08);
+      }
+    };
+    ws.onclose = () => {
+      ws = null;
+      setTimeout(connect, 1500);
+    };
+  }
+
+  setInterval(() => send({ type: "ping" }), 15000);
+
+  // ---------- input ----------
+  // touch placing: tap or drag to move the flower around, then tap it again (or ✓) to set it down
+  let drag = null;
+  let ignoreClickUntil = 0;
+
+  cv.addEventListener("pointerdown", (e) => {
+    lastPointerType = e.pointerType || "mouse";
+    if (!mode || lastPointerType === "mouse") return;
+    const { lx, ly } = toScene(e.clientX, e.clientY);
+    const gh = mode.ghost;
+    const onGhost = !!gh && Math.abs(lx - gh.x) <= 10 && ly >= gh.y - 30 && ly <= gh.y + 8;
+    // grabbing the flower keeps it under the same spot of the finger instead of jumping
+    drag = { cx: e.clientX, cy: e.clientY, onGhost, moved: false, dx: onGhost ? gh.x - lx : 0, dy: onGhost ? gh.y - 11 - ly : 0 };
+    try { cv.setPointerCapture(e.pointerId); } catch {}
+  });
+
+  cv.addEventListener("pointerup", (e) => {
+    if (!drag || !mode) { drag = null; return; }
+    const d = drag;
+    drag = null;
+    ignoreClickUntil = performance.now() + 500;
+    if (d.moved) return;
+    const { lx, ly } = toScene(e.clientX, e.clientY);
+    if (d.onGhost) { placeHere(); return; }
+    const gh = snap(lx, ly, mode.id);
+    if (gh) mode.ghost = gh;
+    else if (!inBuilding(lx, ly)) stopPlacing();
+  });
+
+  cv.addEventListener("pointercancel", () => { drag = null; });
+
+  function placeHere() {
+    const gh = mode && mode.ghost;
+    if (!gh) return;
+    if (!gh.ok) { icon("no", gh.x, gh.y - 26); tone([220], 0.06); return; }
+    confirmPlacing(gh);
+  }
+
+  cv.addEventListener("pointermove", (e) => {
+    const { lx, ly } = toScene(e.clientX, e.clientY);
+    if (drag && mode) {
+      if (!drag.moved && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 8) return;
+      drag.moved = true;
+      const gh = snap(lx + drag.dx, ly + drag.dy, mode.id);
+      if (gh) mode.ghost = gh;
+      return;
+    }
+    if (mode) {
+      if (e.pointerType === "mouse") mode.ghost = snap(lx, ly, mode.id);
+      cv.style.cursor = mode.ghost ? "none" : "default";
+      return;
+    }
+    hover = hitTest(lx, ly);
+    cv.style.cursor = hover || inBuilding(lx, ly) ? "pointer" : "crosshair";
+  });
+
+  cv.addEventListener("pointerleave", () => {
+    hover = null;
+    if (mode && lastPointerType === "mouse") mode.ghost = null;
+  });
+
+  cv.addEventListener("contextmenu", (e) => {
+    if (mode) { e.preventDefault(); stopPlacing(); }
+  });
+
+  cv.addEventListener("click", (e) => {
+    if (performance.now() < ignoreClickUntil) return; // already handled as a touch
+    const { lx, ly } = toScene(e.clientX, e.clientY);
+
+    if (mode) {
+      const gh = snap(lx, ly, mode.id);
+      if (!gh) { if (!inBuilding(lx, ly)) stopPlacing(); return; }
+      mode.ghost = gh;
+      placeHere();
+      return;
+    }
+
+    const hit = hitTest(lx, ly);
+    if (!hit) {
+      closePop();
+      closeEmotes();
+      if (inBuilding(lx, ly)) walkTo(lx, undefined, undefined, floorOf(ly));
+      else spawnFromClick(lx, ly);
+      return;
+    }
+
+    if (hit.kind === "avatar") {
+      if (me && hit.a.sid === me.sid) {
+        const c = toClient(hit.a.x, hit.a.y - 24);
+        openEmotes(c.x, c.y);
+      } else {
+        const target = hit.a;
+        const a = myAvatar();
+        const side = a && a.x < target.x ? -9 : 9;
+        walkTo(target.x + side, () => {
+          icon("heart", target.x, target.y - 26);
+          send({ type: "poke", to: target.sid });
+          tone([659, 880], 0.05);
+        }, target.x, target.y);
+      }
+      return;
+    }
+
+    if (hit.kind === "plant") {
+      openPlantPop(hit.p);
+      return;
+    }
+
+    closePop();
+    closeEmotes();
+    const now = performance.now();
+    switch (hit.id) {
+      case "seedbox":
+        openEditor();
+        break;
+      case "donut":
+        if (donutBites < 3) {
+          donutBites++;
+          burst(70, 126, ["#ff8fab", "#d9a066"], 6, 0.6, 0.6, 0.05);
+          tone([440 + donutBites * 110], 0.05);
+          if (donutBites >= 3) donutBackAt = now + 4000;
+        }
+        break;
+      case "cat":
+        catAwakeUntil = now + 3000;
+        icon("heart", 99, 116);
+        tone([659, 784, 987]);
+        break;
+      case "board":
+        openLedger();
+        break;
+      case "bowl":
+        jellyKick = now + 600;
+        burst(96, 56, ["#ffffff", "#c7e8f1"], 5, 0.3, 0.5, -0.005);
+        tone([988, 1319], 0.05, 0.012);
+        break;
+      case "lamp":
+        lampOn = !lampOn;
+        tone([lampOn ? 880 : 440], 0.04);
+        break;
+      case "poster":
+      case "pot": {
+        const a = myAvatar();
+        const i = hit.id === "poster" ? EMOTES.length - 1 : 3;
+        showBubble(a, i);
+        send({ type: "emote", e: i });
+        break;
+      }
+    }
+  });
+
+  // clicks on the blank page outside the shop
+  document.addEventListener("click", (e) => {
+    if (e.target === cv) return;
+    if (e.target.closest(".panel, #dock, #sill, button, input")) return;
+    if (pop.classList.contains("open") || emotesEl.classList.contains("open")) {
+      closePop();
+      closeEmotes();
+      return;
+    }
+    if (editor.classList.contains("open")) return;
+    if (mode) { stopPlacing(); return; }
+    const { lx, ly } = toScene(e.clientX, e.clientY);
+    spawnFromClick(lx, ly);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (editor.classList.contains("open")) closeEditor();
+      else if (mode) stopPlacing();
+      closePop();
+      closeEmotes();
+    }
+  });
+
+  $("#b-plant").onclick = () => {
+    if (mode) stopPlacing();
+    else openEditor();
+  };
+  // X login: guests tap to sign in, signed-in visitors see their picture and can sign out
+  const xBtn = $("#b-x");
+  {
+    const c = xBtn.querySelector("canvas").getContext("2d");
+    for (let i = 0; i < 9; i++) {
+      R(c, 1 + i, 1 + i, 2, 1, INK);
+      R(c, 9 - i, 1 + i, 1, 1, INK);
+    }
+  }
+  function showLogin() {
+    xBtn.hidden = !loginOn;
+    if (xUser && xUser.avatar) xBtn.innerHTML = `<img class="av" src="${esc(avatarSrc(xUser.avatar))}" alt="" />`;
+    xBtn.setAttribute("aria-label", xUser ? "@" + xUser.handle : "用 X 登录");
+  }
+  function openAccount() {
+    closeEmotes();
+    popFor = { kind: "account" };
+    pop.innerHTML = `
+      <div class="pop-head">
+        <a class="who" href="https://x.com/${encodeURIComponent(xUser.handle)}" target="_blank" rel="noopener">
+          ${xUser.avatar ? `<img class="av" src="${esc(avatarSrc(xUser.avatar))}" alt="" />` : ""}
+          <span><b>${esc(xUser.name)}</b><br /><span class="muted">@${esc(xUser.handle)}</span></span></a>
+        <span style="flex:1"></span>
+        <button class="x-btn" data-a="close" aria-label="关闭">×</button>
+      </div>
+      <div class="row"><button class="cta light" data-a="logout">退出登录</button></div>`;
+    pop.onclick = (e) => {
+      const b = e.target.closest("[data-a]");
+      if (!b) return;
+      if (b.dataset.a === "close") closePop();
+      else fetch("/auth/logout", { method: "POST" }).finally(() => location.reload());
+    };
+    const r = xBtn.getBoundingClientRect();
+    placePanel(pop, r.left + r.width / 2, r.bottom);
+  }
+  xBtn.onclick = () => {
+    if (!xUser) { location.href = "/auth/x"; return; }
+    if (popFor && popFor.kind === "account") closePop();
+    else openAccount();
+  };
+
+  $("#b-emote").onclick = (e) => {
+    if (emotesEl.classList.contains("open")) { closeEmotes(); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    openEmotes(r.left + r.width / 2, r.top);
+  };
+
+  // night mode button: a moon by day, a sun by night
+  const nightBtn = $("#b-night");
+  let shownNight = null;
+  function syncNight() {
+    const n = isNight();
+    if (n === shownNight) return;
+    shownNight = n;
+    document.documentElement.classList.toggle("night", n);
+    nightBtn.setAttribute("aria-label", n ? "白天模式" : "夜间模式");
+    const c = nightBtn.querySelector("canvas").getContext("2d");
+    c.clearRect(0, 0, 11, 11);
+    if (n) {
+      R(c, 3, 3, 5, 5, "#f4b41a");
+      R(c, 4, 2, 3, 7, "#f4b41a");
+      R(c, 2, 4, 7, 3, "#f4b41a");
+      for (const [x, y] of [[5, 0], [5, 10], [0, 5], [10, 5], [1, 1], [9, 1], [1, 9], [9, 9]]) R(c, x, y, 1, 1, "#f4b41a");
+    } else {
+      R(c, 3, 1, 4, 1, "#26221e");
+      R(c, 2, 2, 2, 7, "#26221e");
+      R(c, 1, 3, 1, 5, "#26221e");
+      R(c, 3, 9, 5, 1, "#26221e");
+      R(c, 4, 8, 5, 1, "#26221e");
+      R(c, 8, 7, 2, 1, "#26221e");
+    }
+  }
+  nightBtn.onclick = () => {
+    setNight(!isNight());
+    tone(isNight() ? [523, 392] : [392, 523], 0.05);
+  };
+
+  // dock seedling icon
+  {
+    const c = $("#b-plant canvas").getContext("2d");
+    R(c, 3, 7, 5, 4, "#c8643c");
+    R(c, 2, 6, 7, 1, "#dc784b");
+    R(c, 5, 2, 1, 4, "#4b8b3b");
+    R(c, 3, 2, 2, 1, "#68b054");
+    R(c, 6, 1, 2, 1, "#68b054");
+    R(c, 4, 0, 1, 1, RED);
+  }
+
+  // ---------- overlay (bubbles & name tag) ----------
+  const tagEl = document.createElement("div");
+  tagEl.className = "tag";
+  tagEl.style.display = "none";
+  overlay.appendChild(tagEl);
+
+  const placeBar = document.createElement("div");
+  placeBar.id = "place-bar";
+  placeBar.innerHTML = `<button class="dock-btn" aria-label="放这里">${ico("ok")}</button><button class="dock-btn" aria-label="不放了">${ico("no")}</button>`;
+  overlay.appendChild(placeBar);
+  const [okBtn, noBtn] = placeBar.children;
+  okBtn.onclick = placeHere;
+  noBtn.onclick = stopPlacing;
+
+  function updateOverlay(now) {
+    const sx = shell.clientWidth / W;
+    const sy = shell.clientHeight / H;
+    const gh = mode && mode.ghost;
+    if (gh && lastPointerType !== "mouse" && !drag) {
+      placeBar.style.display = "flex";
+      okBtn.disabled = !gh.ok;
+      okBtn.style.opacity = gh.ok ? "1" : "0.35";
+      const left = Math.round(gh.x * sx - placeBar.offsetWidth / 2);
+      placeBar.style.left = Math.max(4, Math.min(shell.clientWidth - placeBar.offsetWidth - 4, left)) + "px";
+      placeBar.style.top = Math.round((gh.y - 26 + yOff) * sy - placeBar.offsetHeight - 6) + "px";
+    } else {
+      placeBar.style.display = "none";
+    }
+    for (const a of avatars.values()) {
+      const show = a.bubble && now < a.bubbleUntil;
+      if (show && !a.bubbleEl) {
+        a.bubbleEl = document.createElement("div");
+        a.bubbleEl.className = "bubble";
+        overlay.appendChild(a.bubbleEl);
+      }
+      if (a.bubbleEl) {
+        if (!show) {
+          a.bubbleEl.remove();
+          a.bubbleEl = null;
+          continue;
+        }
+        if (a.bubbleEl.textContent !== a.bubble) a.bubbleEl.textContent = a.bubble;
+        const top = (a.carry ? a.y - 46 : a.y - 24) + yOff;
+        a.bubbleEl.style.left = Math.round(a.x * sx - a.bubbleEl.offsetWidth / 2) + "px";
+        a.bubbleEl.style.top = Math.round(top * sy - a.bubbleEl.offsetHeight) + "px";
+      }
+    }
+    // name tag under a person, or under a pot for whoever planted it
+    let tagFor = null;
+    if (hover && !mode && hover.kind === "avatar") tagFor = hover.a;
+    else if (hover && !mode && hover.kind === "plant") tagFor = { ...hover.p, name: hover.p.plantedBy };
+    else if (now < nameFlashUntil) tagFor = myAvatar();
+    if (tagFor) {
+      tagEl.style.display = "block";
+      const html = (tagFor.avatar ? `<img class="av" src="${esc(avatarSrc(tagFor.avatar))}" alt="" />` : "") + esc(tagFor.name || "路人");
+      if (tagEl.dataset.html !== html) { tagEl.innerHTML = html; tagEl.dataset.html = html; }
+      tagEl.style.left = Math.round(tagFor.x * sx - tagEl.offsetWidth / 2) + "px";
+      tagEl.style.top = Math.round((tagFor.y + 3 + yOff) * sy) + "px";
+    } else {
+      tagEl.style.display = "none";
+    }
+  }
+
+  function syncSize() {
+    const r = shell.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const nextH = Math.min(12 + MAX_STORIES * STORY_H + 32, Math.max(184, Math.round((W * r.height) / r.width)));
+    topStory = Math.min(MAX_STORIES - 1, Math.max(1, Math.floor((nextH - 44) / STORY_H)));
+    H = nextH;
+    yOff = H - 184;
+    if (cv.width !== W || cv.height !== H) {
+      cv.width = W;
+      cv.height = H;
+    }
+  }
+
+  // the shop opens on the ground floor; on short screens you scroll up through the storeys
+  const wrapEl = $(".wrap");
+  let pinnedBottom = true;
+  wrapEl.addEventListener("scroll", () => {
+    pinnedBottom = wrapEl.scrollTop + wrapEl.clientHeight >= wrapEl.scrollHeight - 2;
+    closePop();
+    closeEmotes();
+  }, { passive: true });
+  const keepBottom = new ResizeObserver(() => { if (pinnedBottom) wrapEl.scrollTop = wrapEl.scrollHeight; });
+  keepBottom.observe(shell);
+  keepBottom.observe(wrapEl);
+
+  // ---------- night ----------
+  // dims everything already drawn, then lights each floor with a warm ceiling lamp
+  function drawNight(now) {
+    const roofY = 31 - yOff;
+    g.save();
+    g.globalCompositeOperation = "source-atop";
+    g.fillStyle = "rgba(14, 18, 52, 0.55)";
+    g.fillRect(0, roofY - 8, W, GY - roofY + 28); // the shop sign above the roof stays lit
+    const glow = (cx, cy, top, bottom, radii) => {
+      g.save();
+      g.beginPath();
+      g.rect(18, top, 284, bottom - top);
+      g.clip();
+      g.fillStyle = "rgba(255, 214, 150, 0.06)";
+      // stepped pools, one whole scene pixel at a time, so the light stays pixel art
+      for (const r of radii) {
+        g.fillRect(cx - r, cy, r * 2, Math.min(bottom - cy, r));
+        g.fillRect(cx - r + 4, cy, r * 2 - 8, Math.min(bottom - cy, r + 6));
+      }
+      g.restore();
+    };
+    for (let k = 0; k <= topStory; k++) {
+      const fy = FLOOR_Y - k * STORY_H;
+      const ceil = k === topStory ? roofY : fy - STORY_H + 3;
+      glow(210, ceil, ceil, fy, [8, 18, 30, 44, 60]);
+    }
+    if (lampOn) glow(114, 56, (topStory >= 2 ? 36 : roofY), 102, [8, 18, 30]);
+    g.restore();
+    // the ceiling lamps themselves stay bright
+    for (let k = 0; k <= topStory; k++) {
+      const fy = FLOOR_Y - k * STORY_H;
+      const ceil = k === topStory ? roofY : fy - STORY_H + 3;
+      R(g, 205, ceil, 11, 1, INK);
+      R(g, 206, ceil + 1, 9, 2, "#fff3b0");
+      R(g, 208, ceil + 1, 5, 1, "#ffffff");
+    }
+    if (lampOn) R(g, 113, 56, 3, 1, "#fff3b0");
+  }
+
+  function setNight(on) {
+    nightPref = on === clockNight() ? null : on; // back to following the clock when they agree
+    store.set("fs_night", nightPref);
+  }
+
+  // ---------- main loop ----------
+  let last = performance.now();
+  function frame(now) {
+    const realDt = Math.max(0, now - last);
+    const dt = Math.min(100, realDt);
+    last = now;
+    syncSize();
+    syncNight();
+    updateAvatars(Math.min(5000, realDt)); // walking keeps real time even when frames are throttled
+
+    g.clearRect(0, 0, W, H);
+    g.save();
+    g.translate(0, yOff);
+    drawRoom(now);
+
+    const roofY = 31 - yOff;
+    const order = shop.plants
+      .filter((p) => p.y - 16 >= roofY)
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const p of order) shelfUnder(p.x, p.y);
+    for (const p of order) {
+      if (mode && mode.kind === "move" && mode.id === p.id) g.globalAlpha = 0.3;
+      drawPlant(g, p, p.y, now, false);
+      drawBadge(p.x, p.y, p.avatar);
+      g.globalAlpha = 1;
+      const hov = hover && hover.kind === "plant" && hover.p.id === p.id;
+      const sel = popFor && popFor.kind === "plant" && popFor.id === p.id;
+      if (hov || sel) brackets(p.x, p.y, sel ? RED : INK);
+    }
+
+    for (const a of avatars.values()) drawAvatar(a, now);
+    if (isNight()) drawNight(now);
+    drawGhost(now);
+    drawFx();
+    g.restore();
+    drawSky(now, dt);
+    updateOverlay(now);
+    requestAnimationFrame(frame);
+  }
+
+  fetch("/api/templates").then((r) => r.json()).then((t) => { templates = t; }).catch(() => {});
+  fetch("/api/state").then((r) => r.json()).then((s) => { if (!me) applyState(s); }).catch(() => {});
+  renderSill();
+  if (location.hash === "#login-failed") {
+    history.replaceState(null, "", location.pathname);
+    tone([220], 0.06);
+  }
+  // find out who you are before walking in, so everyone sees your X name right away
+  fetch("/api/me", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((d) => {
+      loginOn = !!d.login;
+      xUser = d.user || null;
+      if (xUser && !myName) {
+        myName = xUser.name;
+        store.set("fs_name", myName);
+      }
+      showLogin();
+    })
+    .catch(() => {})
+    .finally(connect);
+  requestAnimationFrame(frame);
+
+  // on narrow screens the shop is wider than the viewport: start centred
+  if (document.documentElement.scrollWidth > window.innerWidth) {
+    window.scrollTo((document.documentElement.scrollWidth - window.innerWidth) / 2, 0);
+  }
+})();

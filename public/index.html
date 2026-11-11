@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>花铺</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect x='5' y='10' width='6' height='4' fill='%23c8643c'/><rect x='4' y='9' width='8' height='2' fill='%23dc784b'/><rect x='7' y='6' width='2' height='3' fill='%234b8b3b'/><rect x='5' y='2' width='6' height='4' fill='%23e60012'/><rect x='7' y='3' width='2' height='2' fill='%23ffd166'/></svg>" />
+  <link rel="preload" href="/fonts/fusion-pixel-12px.woff2" as="font" type="font/woff2" crossorigin />
+  <style>
+    /* Fusion Pixel Font, SIL Open Font License (see /fonts/OFL.txt). Drawn on a 12px grid,
+       so every font-size on this page is a multiple of 12px. */
+    @font-face {
+      font-family: "FusionPixel";
+      src: url("/fonts/fusion-pixel-12px.woff2") format("woff2");
+      font-display: swap;
+    }
+
+    :root {
+      --ink: #26221e;
+      --muted: #8c857b;
+      --paper: #ffffff;
+      --panel: #ffffff;
+      --line: #d8d2c7;
+      --hover: #423b34;
+      --tint: #f6f2ea;
+    }
+
+    /* night mode: the page goes dark around the lit-up shop */
+    html.night {
+      --ink: #ece6d8;
+      --muted: #8f93a8;
+      --paper: #12152a;
+      --panel: #1c2038;
+      --tint: #262b47;
+      --line: #3a3f5c;
+      --hover: #c9c2b2;
+      color-scheme: dark;
+    }
+    html.night #b-x canvas, html.night .ico-no { filter: invert(1); }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "FusionPixel", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px;
+      line-height: 18px;
+      -webkit-font-smoothing: none;
+      font-smooth: never;
+    }
+
+    body {
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    button, input { font-family: inherit; font-size: 12px; line-height: 18px; }
+
+    /* butterflies fly over the whole page, shop included */
+    #sky {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    :root {
+      /* the whole eight-storey building, 320 x 604 scene pixels; px per scene pixel = --shell-w / 320.
+         it always fits the screen: phones by width, desktops by height with white page around it */
+      --shell-w: min(100vw, calc((100dvh - 24px) * 320 / 604));
+      --fs: 12px;
+    }
+
+    .wrap {
+      position: relative;
+      z-index: 1;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      overflow-x: hidden;
+      overflow-y: auto;
+      scrollbar-width: none;
+      display: flex;
+      justify-content: center;
+    }
+    .wrap::-webkit-scrollbar { display: none; }
+
+    #shell {
+      position: relative;
+      width: var(--shell-w);
+      aspect-ratio: 320 / 604;
+      flex: 0 0 auto;
+      /* sits on the bottom of the screen; white sky above when the screen is taller */
+      margin-top: auto;
+    }
+
+    /* the ground line keeps going to both edges of the page */
+    #shell::before {
+      content: "";
+      position: absolute;
+      left: -100vw;
+      right: -100vw;
+      bottom: calc(11 * var(--shell-w) / 320);
+      height: calc(var(--shell-w) / 320);
+      background: var(--ink);
+      pointer-events: none;
+    }
+
+    #scene {
+      position: relative;
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .bubble, .tag {
+      position: absolute;
+      background: var(--panel);
+      border: 1px solid var(--ink);
+      box-shadow: 2px 2px 0 var(--ink);
+      padding: 1px 6px;
+      white-space: nowrap;
+      font-size: var(--fs);
+      line-height: calc(var(--fs) * 1.5);
+    }
+
+    .tag {
+      box-shadow: none;
+      color: var(--muted);
+      border-color: var(--line);
+    }
+
+    /* tools sit in the top-right corner of the screen, off the building */
+    #dock {
+      position: fixed;
+      z-index: 6;
+      right: 8px;
+      top: 8px;
+      display: flex;
+      gap: 8px;
+    }
+
+    /* touch placing: set the flower down or put it back */
+    #place-bar {
+      position: absolute;
+      display: none;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    #place-bar .ico { width: 12px; height: 12px; }
+
+    .dock-btn {
+      --b: 28px;
+      height: var(--b);
+      min-width: var(--b);
+      padding: 0 6px;
+      background: var(--panel);
+      border: 1px solid var(--ink);
+      box-shadow: 2px 2px 0 var(--ink);
+      font-size: var(--fs);
+      line-height: 1;
+      color: var(--ink);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .dock-btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--ink); }
+    .dock-btn.on { background: var(--tint); }
+    .dock-btn[hidden] { display: none; }
+    .dock-btn .av { width: 20px; height: 20px; border: 0; }
+    .dock-btn canvas { width: calc(var(--b) - 8px); height: calc(var(--b) - 8px); image-rendering: pixelated; }
+
+    button:focus-visible, input:focus-visible { outline: 2px solid #e60012; outline-offset: 1px; }
+
+    .panel {
+      position: fixed;
+      z-index: 40;
+      background: var(--panel);
+      border: 2px solid var(--ink);
+      box-shadow: 4px 4px 0 var(--ink);
+      padding: 10px;
+      display: none;
+    }
+    .panel.open { display: block; }
+
+    #pop { width: 236px; user-select: text; }
+
+    .pop-head { display: flex; gap: 10px; align-items: flex-start; }
+    .pop-art { width: 44px; height: 88px; image-rendering: pixelated; flex: 0 0 auto; }
+    .pop-info { flex: 1; min-width: 0; word-break: break-all; }
+    .pop-note { margin-top: 4px; padding: 3px 6px; background: var(--tint); border-left: 2px solid var(--ink); }
+    .muted { color: var(--muted); }
+    /* X profile pictures */
+    .av { width: 24px; height: 24px; border: 1px solid var(--ink); vertical-align: middle; flex: 0 0 auto; }
+    .who { display: flex; gap: 6px; align-items: center; color: var(--ink); text-decoration: none; }
+    .who:hover b { text-decoration: underline; }
+    .tag .av { width: 12px; height: 12px; border: 0; margin-right: 4px; vertical-align: -2px; }
+    .x-btn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 4px; }
+    .ico { width: 12px; height: 12px; image-rendering: pixelated; vertical-align: -2px; }
+    .x-btn:hover { color: var(--ink); }
+
+    .row { display: flex; gap: 6px; margin-top: 10px; }
+
+    .cta {
+      flex: 1;
+      border: 1px solid var(--ink);
+      background: var(--ink);
+      color: var(--paper);
+      padding: 5px 8px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .cta.icon { flex: 0 0 auto; padding: 5px 10px; }
+    .cta:hover { background: var(--hover); }
+    .cta.light { background: var(--panel); color: var(--ink); }
+    .cta.light:hover { background: var(--tint); }
+    .cta.grow { flex: 2; }
+
+    .ledger { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+    .ledger div { border-bottom: 1px dotted var(--line); padding-bottom: 3px; }
+
+    #emotes { padding: 6px; }
+    #emotes.open { display: grid; grid-template-columns: repeat(3, auto); gap: 4px; }
+    #emotes button {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 3px 6px;
+      cursor: pointer;
+      color: var(--ink);
+    }
+    #emotes button:hover { border-color: var(--ink); }
+    #emotes .rename { grid-column: 1 / -1; display: flex; gap: 4px; margin-bottom: 2px; }
+    #emotes .rename .inp { flex: 1; min-width: 0; width: 0; }
+    #emotes .rename .cta { border-color: var(--ink); background: var(--panel); padding: 0 8px; }
+
+    #editor {
+      max-width: calc(100vw - 20px);
+      max-height: calc(100dvh - 20px);
+      overflow: auto;
+    }
+    .ed-tpl { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; max-width: 300px; }
+    .ed-tpl button {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      padding: 2px;
+      cursor: pointer;
+      line-height: 0;
+    }
+    .ed-tpl button:hover { border-color: var(--ink); }
+    .ed-tpl canvas { width: 22px; height: 44px; image-rendering: pixelated; }
+    .ed-main { display: flex; gap: 10px; align-items: flex-start; }
+    #ed-grid { width: 176px; height: 352px; image-rendering: pixelated; cursor: crosshair; touch-action: none; border: 1px solid var(--ink); flex: 0 0 auto; }
+    #ch-grid { width: 208px; height: 320px; image-rendering: pixelated; cursor: crosshair; touch-action: none; border: 1px solid var(--ink); flex: 0 0 auto; }
+    .ch-prev canvas { width: 87px; height: 66px; image-rendering: pixelated; border: 1px solid var(--line); display: block; }
+    .ed-side { display: flex; flex-direction: column; gap: 10px; width: 100px; }
+    .ed-pal, .ed-pots { display: grid; grid-template-columns: repeat(4, 22px); gap: 3px; }
+    .ed-pal button, .ed-pots button {
+      width: 22px;
+      height: 22px;
+      border: 1px solid var(--line);
+      cursor: pointer;
+      padding: 0;
+      background: var(--panel);
+      line-height: 0;
+    }
+    .ed-pal button.sel, .ed-pots button.sel { border: 2px solid var(--ink); }
+    .ed-pal .erase { background: repeating-conic-gradient(#ece8e1 0% 25%, #fff 0% 50%) 50% / 8px 8px; }
+    .ed-pots canvas { width: 18px; height: 14px; image-rendering: pixelated; }
+    .ed-fields { display: flex; flex-direction: column; gap: 4px; }
+    .inp {
+      width: 100%;
+      border: 1px solid var(--ink);
+      padding: 4px 6px;
+      outline: none;
+      background: var(--panel);
+      color: var(--ink);
+    }
+    .inp:focus { background: var(--tint); }
+    .shake { animation: shake 0.25s steps(2) 2; }
+    @keyframes shake { 50% { translate: 3px 0; } }
+
+    /* flowers you claimed, under the tools */
+    #sill {
+      position: fixed;
+      right: 8px;
+      top: 44px;
+      height: 28px;
+      z-index: 6;
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+    }
+    #sill canvas { height: 100%; width: auto; aspect-ratio: 11 / 22; image-rendering: pixelated; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .shake { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="sky"></canvas>
+
+  <div class="wrap">
+    <div id="shell">
+      <canvas id="scene" width="320" height="184"></canvas>
+      <div id="overlay"></div>
+      <div id="dock">
+        <button class="dock-btn" id="b-plant" aria-label="种一盆花"><canvas width="11" height="11"></canvas></button>
+        <button class="dock-btn" id="b-emote" aria-label="表情">(｡･ω･｡)</button>
+        <button class="dock-btn" id="b-night" aria-label="夜间模式"><canvas width="11" height="11"></canvas></button>
+        <button class="dock-btn" id="b-x" aria-label="用 X 登录" hidden><canvas width="11" height="11"></canvas></button>
+      </div>
+      <div id="sill"></div>
+    </div>
+  </div>
+
+  <div class="panel" id="pop"></div>
+  <div class="panel" id="emotes"></div>
+  <div class="panel" id="editor"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

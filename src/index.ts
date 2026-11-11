@@ -1,0 +1,860 @@
+import { DurableObject } from "cloudflare:workers";
+import { ART_LEN, TEMPLATES, templateArt } from "./templates";
+
+export interface Env {
+  FLOWER_SHOP: DurableObjectNamespace<FlowerShopDO>;
+  ASSETS: Fetcher;
+  // X (Twitter) OAuth 2.0 app; leave unset and the shop is guests-only
+  X_CLIENT_ID?: string;
+  X_CLIENT_SECRET?: string;
+  // which shop (Durable Object) to serve; change it to open a fresh, empty shop
+  SHOP_ID?: string;
+}
+
+interface XUser {
+  id: string;
+  handle: string;
+  name: string;
+  avatar: string;
+}
+
+type Status = "seed" | "sprout" | "bloom";
+
+interface Plant {
+  id: number;
+  x: number;
+  y: number;
+  art: string;
+  pot: number;
+  status: Status;
+  plantedBy: string;
+  note: string;
+  owner: string;
+  handle: string;
+  avatar: string;
+  claimedBy: string;
+  plantedAt: number;
+  stageAt: number;
+  water: number;
+}
+
+interface LedgerEntry {
+  kind: "plant" | "water" | "claim";
+  actor: string;
+  target: string;
+  at: number;
+}
+
+interface Peer {
+  sid: string;
+  owner: string;
+  xid?: string;
+  handle?: string;
+  avatar?: string;
+  xname?: string;
+  name: string;
+  look: number[];
+  sprite?: string;
+  x: number;
+  y: number;
+  ready: boolean;
+  lastActAt: number;
+  lastPlantAt: number;
+  spawnWindow: number;
+  spawnCount: number;
+}
+
+// Pots go anywhere on the walls or floors of the multi-story shop.
+// (x, y) is the centre of the pot's bottom edge in scene pixels, with 1F ground at FLOOR_Y = 172
+// and each story rising by STORY_H = 70 px (1F: 172, 2F: 102, 3F: 32, 4F: -38, ...).
+// Keep this block identical to the one in public/app.js.
+const WALL = { x0: 25, x1: 295 };
+const FLOOR_Y = 172;
+const STORY_H = 70;
+const MAX_STORIES = 8;
+const POT_W = 12;
+const POT_H = 29;
+const MAX_PLANTS = 80;
+
+function spotAllowed(x: number, y: number): boolean {
+  if (x < WALL.x0 || x > WALL.x1 || y > FLOOR_Y) return false;
+  const k = Math.floor((FLOOR_Y - y) / STORY_H);
+  if (k < 0 || k >= MAX_STORIES) return false;
+  const fy = FLOOR_Y - k * STORY_H;
+  const d = fy - y; // height of pot bottom above story k's floor
+  const onFloor = d === 0 && (k === 0 || x < 112 || x > 134);
+  const onSill = k >= 1 && d === 36 && x >= 47 && x <= 80;
+  const onWall = d >= 7 && d <= 44;
+  if (!onFloor && !onSill && !onWall) return false;
+
+  // staircase column between floors
+  if (x + 6 > 115 && x - 6 < 131) return false;
+
+  const top = y - 22;
+  const bottom = onFloor || onSill ? y : y + 7;
+  const blocks: Array<[number, number, number, number]> =
+    k === 0
+      ? [
+          [36, 105, 80, 67], // 1F counter, food, cat, poster
+        ]
+      : k === 1
+      ? [
+          [43, 37, 63, 32], // 2F window and sill
+          [45, 73, 16, 20], // 2F notice board
+          [91, 73, 13, 13], // 2F clock
+          [108, 32, 14, 24], // 2F red lamp
+          [152, 32, 12, 18], // 2F hanging pothos
+          [238, 32, 12, 18],
+        ]
+      : [
+          [43, fy - 65, 63, 32], // upper floor window
+        ];
+
+  return !blocks.some(([bx, by, bw, bh], i) => {
+    if (i === 0 && onSill) return false;
+    return x + 6 > bx && x - 6 < bx + bw && bottom > by && top < by + bh;
+  });
+}
+const STAGE_MS = 30_000;
+const FLOOR_X0 = 24;
+const FLOOR_X1 = 298;
+const ART_RE = /^[0-9a-f]+$/;
+
+function cleanText(input: unknown, fallback: string, maxLen: number): string {
+  if (typeof input !== "string") return fallback;
+  const trimmed = input.replace(/[\u0000-\u001f<>]/g, " ").trim();
+  if (!trimmed) return fallback;
+  return Array.from(trimmed).slice(0, maxLen).join("");
+}
+
+function cleanLook(input: unknown): number[] {
+  const arr = Array.isArray(input) ? input : [];
+  return [0, 1, 2].map((i) => {
+    const n = Number(arr[i]);
+    return Number.isInteger(n) && n >= 0 && n < 8 ? n : 0;
+  });
+}
+
+// a hand-drawn character: 13 x 20 pixels, one hex digit each (see CHAR_W / CHAR_H in public/app.js)
+const CHAR_LEN = 13 * 20;
+function cleanSprite(input: unknown): string {
+  if (typeof input !== "string" || input.length !== CHAR_LEN || !ART_RE.test(input)) return "";
+  let filled = 0;
+  for (const ch of input) if (ch !== "0") filled++;
+  return filled >= 8 ? input : "";
+}
+
+function validArt(input: unknown): string | null {
+  if (typeof input !== "string" || input.length !== ART_LEN || !ART_RE.test(input)) return null;
+  let filled = 0;
+  for (const ch of input) if (ch !== "0") filled++;
+  return filled >= 3 ? input : null;
+}
+
+async function ownerHash(vid: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("flower:" + vid));
+  return Array.from(new Uint8Array(digest).slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function publicPeer(p: Peer) {
+  return { sid: p.sid, name: p.name, look: p.look, x: p.x, y: p.y ?? FLOOR_Y, handle: p.handle ?? "", avatar: p.avatar ?? "", sprite: p.sprite ?? "" };
+}
+
+export class FlowerShopDO extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.initSchema();
+    });
+  }
+
+  private sql<T extends Record<string, SqlStorageValue>>(query: string, ...args: SqlStorageValue[]) {
+    return this.ctx.storage.sql.exec<T>(query, ...args);
+  }
+
+  private initSchema() {
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS plants (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        x INTEGER NOT NULL,
+        y INTEGER NOT NULL,
+        art TEXT NOT NULL,
+        pot INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        planted_by TEXT NOT NULL,
+        note TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        planted_at INTEGER NOT NULL,
+        stage_at INTEGER NOT NULL,
+        water INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        target TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, val INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS profiles (
+        owner TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        look TEXT NOT NULL,
+        sprite TEXT NOT NULL,
+        x INTEGER NOT NULL,
+        y INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+    // planter's X profile, empty for guests
+    for (const col of ["x_handle", "x_avatar", "claimed_by"]) {
+      try {
+        this.ctx.storage.sql.exec(`ALTER TABLE plants ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
+      } catch {
+        // column already there
+      }
+    }
+
+    // the shop starts almost empty: three pots, the rest is for visitors
+    const KEEP: Array<[number, number, string, number, Status, string]> = [
+      [146, 138, "lily", 1, "bloom", "像水母一样漂呀漂"],
+      [246, 172, "sunflower", 2, "bloom", "热乎乎的"],
+      [74, 66, "dandelion", 0, "bloom", "吹一口气就飞走啦"],
+    ];
+
+    const seeded = this.sql<{ val: number }>("SELECT val FROM meta WHERE key = 'seeded'").toArray()[0];
+    if (!seeded) {
+      const now = Date.now();
+      for (const [x, y, key, pot, status, note] of KEEP) {
+        this.sql(
+          `INSERT INTO plants (x, y, art, pot, status, planted_by, note, owner, planted_at, stage_at, water)
+           VALUES (?, ?, ?, ?, ?, '店主', ?, '', ?, ?, ?)`,
+          x, y, templateArt(key), pot, status, note, now, now, status === "bloom" ? 2 : 0
+        );
+      }
+      this.sql(
+        "INSERT OR REPLACE INTO meta (key, val) VALUES ('seeded', 1), ('thinned', 1), ('total_seeds', ?), ('total_claimed', 0)",
+        KEEP.length
+      );
+    }
+
+    // shops seeded with the old 35 starter pots: take back the shop owner's untouched ones
+    const thinned = this.sql<{ val: number }>("SELECT val FROM meta WHERE key = 'thinned'").toArray()[0];
+    if (!thinned) {
+      for (const p of this.sql<{ id: number; x: number; y: number }>(
+        "SELECT id, x, y FROM plants WHERE planted_by = '店主' AND owner = ''"
+      ).toArray()) {
+        if (!KEEP.some(([x, y]) => x === p.x && y === p.y)) this.sql("DELETE FROM plants WHERE id = ?", p.id);
+      }
+      this.sql("INSERT OR REPLACE INTO meta (key, val) VALUES ('thinned', 1)");
+    }
+  }
+
+  // ---------- state ----------
+
+  private readPlants(): Plant[] {
+    return this.sql<Record<string, SqlStorageValue>>("SELECT * FROM plants ORDER BY id ASC")
+      .toArray()
+      .map((r) => ({
+        id: r.id as number,
+        x: r.x as number,
+        y: r.y as number,
+        art: r.art as string,
+        pot: r.pot as number,
+        status: r.status as Status,
+        plantedBy: r.planted_by as string,
+        note: r.note as string,
+        owner: r.owner as string,
+        handle: (r.x_handle as string) || "",
+        avatar: (r.x_avatar as string) || "",
+        claimedBy: (r.claimed_by as string) || "",
+        plantedAt: r.planted_at as number,
+        stageAt: r.stage_at as number,
+        water: r.water as number,
+      }));
+  }
+
+  private readState() {
+    const ledger = this.sql<Record<string, SqlStorageValue>>(
+      "SELECT kind, actor, target, at FROM ledger ORDER BY id DESC LIMIT 14"
+    ).toArray() as unknown as LedgerEntry[];
+    const meta = new Map(
+      this.sql<{ key: string; val: number }>("SELECT key, val FROM meta").toArray().map((m) => [m.key, m.val])
+    );
+    return {
+      plants: this.readPlants(),
+      ledger,
+      stats: {
+        seeds: meta.get("total_seeds") ?? 0,
+        claimed: meta.get("total_claimed") ?? 0,
+        online: this.ctx.getWebSockets().length,
+      },
+      serverTime: Date.now(),
+    };
+  }
+
+  private addLedger(kind: LedgerEntry["kind"], actor: string, target: string) {
+    this.sql("INSERT INTO ledger (kind, actor, target, at) VALUES (?, ?, ?, ?)", kind, actor, target, Date.now());
+    this.sql("DELETE FROM ledger WHERE id NOT IN (SELECT id FROM ledger ORDER BY id DESC LIMIT 40)");
+  }
+
+  // ---------- growth ----------
+
+  private advanceGrowth(): boolean {
+    const now = Date.now();
+    const rows = this.sql<{ id: number; status: Status; stage_at: number }>(
+      "SELECT id, status, stage_at FROM plants WHERE status != 'bloom'"
+    ).toArray();
+    let changed = false;
+    for (const r of rows) {
+      let status = r.status;
+      let at = r.stage_at;
+      while (status !== "bloom" && now - at >= STAGE_MS) {
+        status = status === "seed" ? "sprout" : "bloom";
+        at += STAGE_MS;
+      }
+      if (status !== r.status) {
+        this.sql("UPDATE plants SET status = ?, stage_at = ? WHERE id = ?", status, at, r.id);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  private async scheduleGrowth() {
+    const row = this.sql<{ next: number | null }>(
+      "SELECT MIN(stage_at) AS next FROM plants WHERE status != 'bloom'"
+    ).one();
+    if (row.next !== null) {
+      await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, row.next + STAGE_MS + 100));
+    }
+  }
+
+  async alarm(): Promise<void> {
+    if (this.advanceGrowth()) this.broadcast({ type: "state", state: this.readState() });
+    await this.scheduleGrowth();
+  }
+
+  // ---------- placement ----------
+
+  private resolveSpot(xIn: unknown, yIn: unknown, ignoreId = -1): { x: number; y: number } | null {
+    const x = Number(xIn);
+    const y = Number(yIn);
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !spotAllowed(x, y)) return null;
+    const clash = this.sql<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM plants WHERE ABS(x - ?) < ? AND ABS(y - ?) < ? AND id != ?",
+      x, POT_W, y, POT_H, ignoreId
+    ).one().cnt;
+    return clash > 0 ? null : { x, y };
+  }
+
+  // ---------- actions ----------
+
+  private async handleAction(ws: WebSocket, peer: Peer, data: Record<string, unknown>) {
+    const now = Date.now();
+    if (now - peer.lastActAt < 600) return this.fail(ws, "slow");
+    peer.lastActAt = now;
+    this.advanceGrowth();
+
+    const id = Number(data.id);
+    const plant = Number.isInteger(id)
+      ? this.readPlants().find((p) => p.id === id)
+      : undefined;
+
+    let event: Record<string, unknown> | null = null;
+
+    if (data.type === "plant") {
+      if (now - peer.lastPlantAt < 4000) return this.fail(ws, "slow");
+      const art = validArt(data.art);
+      const spot = this.resolveSpot(data.x, data.y);
+      if (!art) return this.fail(ws, "art");
+      if (!spot) return this.fail(ws, "spot");
+      const pot = Number.isInteger(Number(data.pot)) ? Math.min(3, Math.max(0, Number(data.pot))) : 0;
+      const note = cleanText(data.note, "", 24);
+
+      const count = this.sql<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM plants").one().cnt;
+      if (count >= MAX_PLANTS) {
+        // The shop cat takes home the oldest unclaimed bloom to make room.
+        this.sql(
+          "DELETE FROM plants WHERE id = (SELECT id FROM plants WHERE status = 'bloom' ORDER BY planted_at ASC LIMIT 1)"
+        );
+        if (this.sql<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM plants").one().cnt >= MAX_PLANTS) {
+          return this.fail(ws, "full");
+        }
+      }
+
+      const newId = this.sql<{ id: number }>(
+        `INSERT INTO plants (x, y, art, pot, status, planted_by, note, owner, planted_at, stage_at, water, x_handle, x_avatar)
+         VALUES (?, ?, ?, ?, 'seed', ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
+        spot.x, spot.y, art, pot, peer.name, note, peer.owner, now, now, peer.handle ?? "", peer.avatar ?? ""
+      ).one().id;
+      this.sql("UPDATE meta SET val = val + 1 WHERE key = 'total_seeds'");
+      this.addLedger("plant", peer.name, "");
+      peer.lastPlantAt = now;
+      event = { kind: "plant", actor: peer.sid, id: newId };
+    } else if (data.type === "water") {
+      if (!plant) return this.fail(ws, "gone");
+      const next: Status = plant.status === "seed" ? "sprout" : "bloom";
+      this.sql(
+        "UPDATE plants SET status = ?, stage_at = ?, water = water + 1 WHERE id = ?",
+        next, plant.status === "bloom" ? plant.stageAt : now, plant.id
+      );
+      this.addLedger("water", peer.name, plant.plantedBy);
+      event = { kind: "water", actor: peer.sid, id: plant.id };
+    } else if (data.type === "claim") {
+      if (!plant) return this.fail(ws, "gone");
+      if (plant.status !== "bloom") return this.fail(ws, "notyet");
+      // a flower can be claimed once; it stays in the shop and becomes the claimer's to move
+      if (plant.claimedBy || !peer.owner || plant.owner === peer.owner) return this.fail(ws, "taken");
+      this.sql("UPDATE plants SET owner = ?, claimed_by = ? WHERE id = ?", peer.owner, peer.name, plant.id);
+      this.sql("UPDATE meta SET val = val + 1 WHERE key = 'total_claimed'");
+      this.addLedger("claim", peer.name, plant.plantedBy);
+      const { owner: _owner, ...shareable } = plant;
+      event = { kind: "claim", actor: peer.sid, id: plant.id, plant: shareable };
+    } else if (data.type === "relocate") {
+      if (!plant) return this.fail(ws, "gone");
+      if (!peer.owner || plant.owner !== peer.owner) return this.fail(ws, "owner");
+      const spot = this.resolveSpot(data.x, data.y, plant.id);
+      if (!spot) return this.fail(ws, "spot");
+      this.sql("UPDATE plants SET x = ?, y = ? WHERE id = ?", spot.x, spot.y, plant.id);
+      event = { kind: "relocate", actor: peer.sid, id: plant.id };
+    }
+
+    ws.serializeAttachment(peer);
+    if (!event) return;
+    await this.scheduleGrowth();
+    this.broadcast({ type: "state", state: this.readState(), event });
+  }
+
+  private fail(ws: WebSocket, code: string) {
+    ws.send(JSON.stringify({ type: "error", code }));
+  }
+
+  // ---------- sockets ----------
+
+  private broadcast(msg: Record<string, unknown>, exclude?: WebSocket) {
+    const raw = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === exclude) continue;
+      try {
+        ws.send(raw);
+      } catch {
+        // socket already closing
+      }
+    }
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      const { 0: client, 1: server } = new WebSocketPair();
+      const peer: Peer = {
+        sid: crypto.randomUUID().slice(0, 8),
+        owner: "",
+        name: "路人",
+        look: [0, 0, 0],
+        x: 28,
+        y: FLOOR_Y,
+        ready: false,
+        lastActAt: 0,
+        lastPlantAt: 0,
+        spawnWindow: 0,
+        spawnCount: 0,
+      };
+      // the worker vouches for the signed-in X user; nobody else can set this header
+      try {
+        const h = request.headers.get("X-Shop-User");
+        const u = h ? (JSON.parse(decodeURIComponent(h)) as XUser) : null;
+        if (u) Object.assign(peer, { xid: u.id, handle: u.handle, avatar: u.avatar, xname: u.name });
+      } catch {
+        // treat as a guest
+      }
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment(peer);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    if (url.pathname === "/api/state") {
+      this.advanceGrowth();
+      await this.scheduleGrowth();
+      return Response.json(this.readState());
+    }
+
+    return new Response("Not Found", { status: 404 });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== "string" || message.length > 2048) return;
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(message);
+    } catch {
+      return;
+    }
+    const peer = ws.deserializeAttachment() as Peer | null;
+    if (!peer) return;
+
+    switch (data.type) {
+      case "hello": {
+        const guestOwner =
+          typeof data.vid === "string" && data.vid.length >= 8 && data.vid.length <= 64 ? await ownerHash(data.vid) : "";
+        peer.owner = guestOwner;
+        if (peer.xid) {
+          // signed in: pots follow the X account across devices, and pots planted
+          // as a guest in this browser become the account's too
+          peer.owner = await ownerHash("x:" + peer.xid);
+          let moved = 0;
+          if (guestOwner) {
+            moved = this.sql(
+              "UPDATE plants SET owner = ?, planted_by = CASE WHEN planted_by = '路人' AND claimed_by = '' THEN ? ELSE planted_by END WHERE owner = ?",
+              peer.owner, peer.xname || peer.handle || "路人", guestOwner
+            ).rowsWritten;
+          }
+          const refreshed = this.sql(
+            "UPDATE plants SET x_handle = ?, x_avatar = ? WHERE owner = ? AND claimed_by = '' AND (x_handle != ? OR x_avatar != ?)",
+            peer.handle ?? "", peer.avatar ?? "", peer.owner, peer.handle ?? "", peer.avatar ?? ""
+          ).rowsWritten;
+          if (moved || refreshed) this.broadcast({ type: "state", state: this.readState() }, ws);
+        }
+        peer.name = cleanText(data.name, "路人", 12);
+        peer.look = cleanLook(data.look);
+        peer.sprite = cleanSprite(data.sprite);
+        // returning visitors come back to where they last stood
+        const hx = Number(data.x);
+        const hy = Number(data.y);
+        if (Number.isFinite(hx) && Number.isFinite(hy)) {
+          peer.x = Math.round(Math.min(FLOOR_X1, Math.max(FLOOR_X0, hx)));
+          peer.y = Math.min(FLOOR_Y, Math.max(FLOOR_Y - (MAX_STORIES - 1) * STORY_H, Math.round(hy)));
+          peer.y = FLOOR_Y - Math.round((FLOOR_Y - peer.y) / STORY_H) * STORY_H;
+        }
+        // signed in: the character lives with the X account, so every device shows the same one
+        let synced = false;
+        if (peer.xid) {
+          const saved = this.sql("SELECT name, look, sprite, x, y FROM profiles WHERE owner = ?", peer.owner).toArray()[0];
+          if (saved) {
+            peer.name = cleanText(saved.name, peer.name, 12);
+            try {
+              peer.look = cleanLook(JSON.parse(saved.look as string));
+            } catch {
+              // keep this device's look
+            }
+            peer.sprite = cleanSprite(saved.sprite);
+            peer.x = saved.x as number;
+            peer.y = saved.y as number;
+          } else {
+            this.saveProfile(peer);
+          }
+          synced = true;
+        }
+        peer.ready = true;
+        ws.serializeAttachment(peer);
+        this.advanceGrowth();
+        await this.scheduleGrowth();
+        const peers = this.ctx
+          .getWebSockets()
+          .filter((s) => s !== ws)
+          .map((s) => s.deserializeAttachment() as Peer | null)
+          .filter((p): p is Peer => !!p && p.ready)
+          .map(publicPeer);
+        ws.send(
+          JSON.stringify({
+            type: "welcome",
+            you: { ...publicPeer(peer), owner: peer.owner, synced },
+            peers,
+            state: this.readState(),
+          })
+        );
+        this.broadcast({ type: "peer", peer: publicPeer(peer) }, ws);
+        return;
+      }
+      case "profile": {
+        peer.name = cleanText(data.name, peer.name, 12);
+        peer.look = cleanLook(data.look ?? peer.look);
+        if (data.sprite !== undefined) peer.sprite = cleanSprite(data.sprite);
+        ws.serializeAttachment(peer);
+        this.broadcast({ type: "peer", peer: publicPeer(peer) }, ws);
+        if (peer.xid) {
+          this.saveProfile(peer);
+          // the same account open elsewhere picks up the change too
+          const self = JSON.stringify({ type: "self", name: peer.name, look: peer.look, sprite: peer.sprite ?? "" });
+          for (const s of this.ctx.getWebSockets()) {
+            if (s === ws) continue;
+            const o = s.deserializeAttachment() as Peer | null;
+            if (o && o.ready && o.xid === peer.xid) {
+              Object.assign(o, { name: peer.name, look: peer.look, sprite: peer.sprite });
+              s.serializeAttachment(o);
+              try {
+                s.send(self);
+              } catch {
+                // closing
+              }
+            }
+          }
+        }
+        return;
+      }
+      case "move": {
+        const x = Number(data.x);
+        if (!Number.isFinite(x)) return;
+        peer.x = Math.round(Math.min(FLOOR_X1, Math.max(FLOOR_X0, x)));
+        if (Number.isFinite(Number(data.y))) {
+          const y = Math.round(Number(data.y));
+          peer.y = Math.min(FLOOR_Y, Math.max(FLOOR_Y - (MAX_STORIES - 1) * STORY_H, y));
+        }
+        ws.serializeAttachment(peer);
+        this.broadcast({ type: "move", sid: peer.sid, x: peer.x, y: peer.y ?? FLOOR_Y }, ws);
+        return;
+      }
+      case "emote": {
+        const e = Number(data.e);
+        if (!Number.isInteger(e) || e < 0 || e > 15) return;
+        this.broadcast({ type: "emote", sid: peer.sid, e }, ws);
+        return;
+      }
+      case "poke": {
+        if (typeof data.to !== "string" || data.to.length > 16) return;
+        this.broadcast({ type: "poke", from: peer.sid, to: data.to }, ws);
+        return;
+      }
+      case "spawn": {
+        // Butterflies / gliders released on the blank page around the shop. Ephemeral, not stored.
+        const now = Date.now();
+        if (now - peer.spawnWindow > 1000) {
+          peer.spawnWindow = now;
+          peer.spawnCount = 0;
+        }
+        if (++peer.spawnCount > 5) return;
+        ws.serializeAttachment(peer);
+        const x = Number(data.x);
+        const y = Number(data.y);
+        const c = Number(data.c);
+        const d = Number(data.d);
+        if (![x, y].every((v) => Number.isFinite(v) && Math.abs(v) < 4000)) return;
+        if (!Number.isInteger(c) || c < 0 || c > 15 || !Number.isInteger(d) || d < 0 || d > 3) return;
+        this.broadcast(
+          { type: "spawn", kind: data.kind === "g" ? "g" : "b", x: Math.round(x), y: Math.round(y), c, d },
+          ws
+        );
+        return;
+      }
+      case "plant":
+      case "water":
+      case "claim":
+      case "relocate":
+        await this.handleAction(ws, peer, data);
+        return;
+      case "ping":
+        if (this.advanceGrowth()) {
+          await this.scheduleGrowth();
+          this.broadcast({ type: "state", state: this.readState() });
+        }
+        return;
+    }
+  }
+
+  private saveProfile(peer: Peer) {
+    this.sql(
+      `INSERT INTO profiles (owner, name, look, sprite, x, y, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(owner) DO UPDATE SET name = excluded.name, look = excluded.look, sprite = excluded.sprite,
+         x = excluded.x, y = excluded.y, updated_at = excluded.updated_at`,
+      peer.owner, peer.name, JSON.stringify(peer.look), peer.sprite ?? "", peer.x, peer.y ?? FLOOR_Y, Date.now()
+    );
+  }
+
+  private leave(ws: WebSocket) {
+    const peer = ws.deserializeAttachment() as Peer | null;
+    if (!peer) return;
+    this.broadcast({ type: "leave", sid: peer.sid }, ws);
+    // remember where a signed-in visitor last stood
+    if (peer.xid && peer.ready && peer.owner) {
+      this.sql("UPDATE profiles SET x = ?, y = ? WHERE owner = ?", peer.x, peer.y ?? FLOOR_Y, peer.owner);
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    this.leave(ws);
+    try {
+      ws.close(code, reason);
+    } catch {
+      // already closed
+    }
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    this.leave(ws);
+    try {
+      ws.close(1011, "error");
+    } catch {
+      // already closed
+    }
+  }
+}
+
+// ---------- X (Twitter) login ----------
+// OAuth 2.0 with PKCE. The signed-in profile lives in a signed cookie; guests need none of this.
+
+const SESSION_COOKIE = "fs_user";
+const OAUTH_COOKIE = "fs_oauth";
+const SESSION_DAYS = 30;
+const enc = new TextEncoder();
+
+const loginEnabled = (env: Env) => !!(env.X_CLIENT_ID && env.X_CLIENT_SECRET);
+
+function b64url(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromB64url(s: string): Uint8Array {
+  return Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+}
+
+function getCookie(request: Request, name: string): string {
+  for (const part of (request.headers.get("Cookie") || "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return v.join("=");
+  }
+  return "";
+}
+
+function setCookie(name: string, value: string, maxAge: number, path = "/"): string {
+  return `${name}=${value}; Path=${path}; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function sessionKey(env: Env) {
+  return crypto.subtle.importKey("raw", enc.encode("flower-session:" + env.X_CLIENT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+async function signSession(env: Env, user: XUser): Promise<string> {
+  const body = b64url(enc.encode(JSON.stringify({ ...user, exp: Date.now() + SESSION_DAYS * 86_400_000 })));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await sessionKey(env), enc.encode(body)));
+  return `${body}.${b64url(sig)}`;
+}
+
+async function readSession(request: Request, env: Env): Promise<XUser | null> {
+  if (!loginEnabled(env)) return null;
+  const [body, sig] = getCookie(request, SESSION_COOKIE).split(".");
+  if (!body || !sig) return null;
+  try {
+    if (!(await crypto.subtle.verify("HMAC", await sessionKey(env), fromB64url(sig), enc.encode(body)))) return null;
+    const u = JSON.parse(new TextDecoder().decode(fromB64url(body)));
+    if (!(u.exp > Date.now())) return null;
+    return { id: String(u.id), handle: String(u.handle), name: String(u.name), avatar: String(u.avatar) };
+  } catch {
+    return null;
+  }
+}
+
+async function startLogin(url: URL, env: Env): Promise<Response> {
+  const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(verifier))));
+  const auth = new URL("https://x.com/i/oauth2/authorize");
+  auth.search = new URLSearchParams({
+    response_type: "code",
+    client_id: env.X_CLIENT_ID!,
+    redirect_uri: `${url.origin}/auth/x/callback`,
+    scope: "tweet.read users.read",
+    state,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  }).toString();
+  return new Response(null, {
+    status: 302,
+    headers: { Location: auth.toString(), "Set-Cookie": setCookie(OAUTH_COOKIE, `${state}.${verifier}`, 600, "/auth") },
+  });
+}
+
+async function finishLogin(request: Request, url: URL, env: Env): Promise<Response> {
+  const headers = new Headers({ Location: "/" });
+  headers.append("Set-Cookie", setCookie(OAUTH_COOKIE, "", 0, "/auth"));
+  const [state, verifier] = getCookie(request, OAUTH_COOKIE).split(".");
+  const code = url.searchParams.get("code");
+  if (!code || !state || !verifier || url.searchParams.get("state") !== state) {
+    return new Response(null, { status: 302, headers });
+  }
+  try {
+    const tok = await fetch("https://api.x.com/2/oauth2/token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: "Basic " + btoa(`${env.X_CLIENT_ID}:${env.X_CLIENT_SECRET}`),
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: `${url.origin}/auth/x/callback`,
+        code_verifier: verifier,
+      }),
+    });
+    if (!tok.ok) throw new Error(`token ${tok.status} ${await tok.text()}`);
+    const { access_token } = await tok.json<{ access_token: string }>();
+    const me = await fetch("https://api.x.com/2/users/me?user.fields=profile_image_url", {
+      headers: { Authorization: `Bearer ${access_token}` },
+    });
+    if (!me.ok) throw new Error(`users/me ${me.status} ${await me.text()}`);
+    const { data } = await me.json<{ data: { id: string; name: string; username: string; profile_image_url?: string } }>();
+    const user: XUser = {
+      id: data.id,
+      handle: data.username,
+      name: cleanText(data.name, data.username, 12),
+      avatar: data.profile_image_url || "",
+    };
+    headers.append("Set-Cookie", setCookie(SESSION_COOKIE, await signSession(env, user), SESSION_DAYS * 86_400));
+  } catch (err) {
+    console.error("x login failed", err);
+    headers.set("Location", "/#login-failed");
+  }
+  return new Response(null, { status: 302, headers });
+}
+
+// X avatars come through here so the shop canvas can draw them without tainting
+async function proxyAvatar(url: URL): Promise<Response> {
+  let src: URL;
+  try {
+    src = new URL(url.searchParams.get("u") || "");
+  } catch {
+    return new Response("Bad Request", { status: 400 });
+  }
+  if (src.protocol !== "https:" || !["pbs.twimg.com", "abs.twimg.com"].includes(src.hostname)) {
+    return new Response("Bad Request", { status: 400 });
+  }
+  const r = await fetch(src.toString(), { cf: { cacheTtl: 86_400, cacheEverything: true } });
+  const type = r.headers.get("Content-Type") || "";
+  if (!r.ok || !type.startsWith("image/")) return new Response("Not Found", { status: 404 });
+  return new Response(r.body, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=86400" } });
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const shop = () => env.FLOWER_SHOP.getByName(env.SHOP_ID || "flower-shop");
+
+    if (url.pathname === "/api/templates") {
+      return Response.json(TEMPLATES, { headers: { "Cache-Control": "public, max-age=300" } });
+    }
+    if (url.pathname === "/api/me") {
+      return Response.json(
+        { login: loginEnabled(env), user: await readSession(request, env) },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    if (url.pathname === "/api/avatar") return proxyAvatar(url);
+    if (url.pathname === "/auth/x" && loginEnabled(env)) return startLogin(url, env);
+    if (url.pathname === "/auth/x/callback" && loginEnabled(env)) return finishLogin(request, url, env);
+    if (url.pathname === "/auth/logout" && request.method === "POST") {
+      return new Response(null, { status: 204, headers: { "Set-Cookie": setCookie(SESSION_COOKIE, "", 0) } });
+    }
+    if (url.pathname === "/ws") {
+      const user = await readSession(request, env);
+      const fwd = new Request(request);
+      fwd.headers.delete("X-Shop-User");
+      if (user) fwd.headers.set("X-Shop-User", encodeURIComponent(JSON.stringify(user)));
+      return shop().fetch(fwd);
+    }
+    if (url.pathname === "/api/state") return shop().fetch(request);
+    return env.ASSETS.fetch(request);
+  },
+};

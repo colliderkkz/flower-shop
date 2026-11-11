@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pixel-flower-shop",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-03-01",
+  // to serve the shop on your own domain, add:
+  //   "routes": [{ "pattern": "flowers.example.com", "custom_domain": true }],
+  "vars": { "SHOP_ID": "flower-shop" },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FLOWER_SHOP",
+        "class_name": "FlowerShopDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["FlowerShopDO"]
+    }
+  ]
+}
