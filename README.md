@@ -89,6 +89,7 @@ npm run deploy
 ```
 
 This publishes the worker `pixel-flower-shop` to `*.workers.dev`. To serve it on your own domain (the zone must be on the same Cloudflare account), add this to `wrangler.jsonc`:
+This publishes the worker `pixel-flower-shop` without a public `workers.dev` route (`workers_dev` is false). To serve it on your own domain (the zone must be on the same Cloudflare account), add this to `wrangler.jsonc`:
 
 ```jsonc
 "routes": [{ "pattern": "flowers.example.com", "custom_domain": true }],

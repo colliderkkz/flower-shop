@@ -138,6 +138,18 @@
   // palette index -> colour (index 0 is transparent)
   const PAL = [null, INK, "#ffffff", RED, "#ff8fab", "#f4b41a", "#f77f00", "#9b5de5",
     "#4ea8de", "#4b8b3b", "#68b054", "#2e5e2a", "#6b4423", "#ffd166", "#c9c3b8", "#a82035"];
+  const PALETTE_HEX_LEN = 15 * 6;
+  function validDrawing(s, pixels) {
+    return typeof s === "string" && (s.length === pixels || s.length === pixels + PALETTE_HEX_LEN) && /^[0-9a-f]+$/.test(s);
+  }
+  function drawingPalette(s, pixels, fallback) {
+    if (!validDrawing(s, pixels) || s.length === pixels) return fallback.slice();
+    return [null, ...Array.from({ length: 15 }, (_, i) => "#" + s.slice(pixels + i * 6, pixels + (i + 1) * 6))];
+  }
+  function encodeDrawing(pixels, palette, fallback) {
+    const art = pixels.join("");
+    return palette.every((c, i) => c === fallback[i]) ? art : art + palette.slice(1).map((c) => c.slice(1).toLowerCase()).join("");
+  }
   const POTS = [
     { rim: "#dc784b", body: "#c8643c", hi: "#eb946b" },
     { rim: "#ffffff", body: "#f1efea", hi: "#ffffff", band: "#4ea8de" },
@@ -284,14 +296,14 @@
   function dominant(art) {
     if (domCache.has(art)) return domCache.get(art);
     const counts = {};
-    for (const ch of art) {
+    for (const ch of art.slice(0, ART_LEN)) {
       if (ch === "0" || ch === "9" || ch === "a" || ch === "b" || ch === "c" || ch === "1") continue;
       counts[ch] = (counts[ch] || 0) + 1;
     }
     let best = "3";
     let n = 0;
     for (const k in counts) if (counts[k] > n) { n = counts[k]; best = k; }
-    const col = PAL[parseInt(best, 16)];
+    const col = drawingPalette(art, ART_LEN, PAL)[parseInt(best, 16)];
     domCache.set(art, col);
     return col;
   }
@@ -309,6 +321,7 @@
   }
 
   function drawArt(ctx, art, x, y, sway) {
+    const palette = drawingPalette(art, ART_LEN, PAL);
     const left = x - 5;
     const top = y - 7 - ART_H;
     for (let r = 0; r < ART_H; r++) {
@@ -317,7 +330,7 @@
         const ch = art.charCodeAt(r * ART_W + c);
         if (ch === 48) continue;
         const idx = ch <= 57 ? ch - 48 : ch - 87;
-        R(ctx, left + c + off, top + r, 1, 1, PAL[idx]);
+        R(ctx, left + c + off, top + r, 1, 1, palette[idx]);
       }
     }
   }
@@ -348,13 +361,14 @@
   }
 
   function drawArtRows(ctx, art, left, top, offOf) {
+    const palette = drawingPalette(art, ART_LEN, PAL);
     for (let r = 0; r < ART_H; r++) {
       const off = offOf(r);
       for (let c = 0; c < ART_W; c++) {
         const ch = art.charCodeAt(r * ART_W + c);
         if (ch === 48) continue;
         const idx = ch <= 57 ? ch - 48 : ch - 87;
-        R(ctx, left + c + off, top + r, 1, 1, PAL[idx]);
+        R(ctx, left + c + off, top + r, 1, 1, palette[idx]);
       }
     }
   }
@@ -910,7 +924,7 @@
   const CHAR_LEN = CHAR_W * CHAR_H;
   const CPAL = [null, INK, "#ffffff", RED, "#ff8fab", "#f4b41a", "#4ea8de", "#4b8b3b",
     "#9b5de5", SKIN, "#e0ac69", "#8d5524", "#5c3a21", "#c8a27a", "#35302b", "#e8e2d4"];
-  const validSprite = (s) => typeof s === "string" && s.length === CHAR_LEN && /^[0-9a-f]+$/.test(s);
+  const validSprite = (s) => validDrawing(s, CHAR_LEN);
   let mySprite = store.get("fs_sprite", "");
   if (!validSprite(mySprite)) mySprite = "";
 
@@ -923,10 +937,11 @@
       c.width = CHAR_W;
       c.height = CHAR_H;
       const ctx = c.getContext("2d");
+      const palette = drawingPalette(sprite, CHAR_LEN, CPAL);
       for (let r = 0; r < CHAR_H; r++) {
         for (let col = 0; col < CHAR_W; col++) {
           const v = parseInt(sprite[r * CHAR_W + col], 16);
-          if (v) R(ctx, flip ? CHAR_W - 1 - col : col, r, 1, 1, CPAL[v]);
+          if (v) R(ctx, flip ? CHAR_W - 1 - col : col, r, 1, 1, palette[v]);
         }
       }
       if (spriteCache.size > 200) spriteCache.clear();
@@ -1194,12 +1209,28 @@
     const k = Math.max(0, Math.min(topStory, Math.floor((FLOOR_Y + 6 - y) / STORY_H)));
     const fy = FLOOR_Y - k * STORY_H;
     const others = shop.plants.filter((p) => p.id !== ignoreId);
-    // a window sill near the pointer, for pots and tanks
-    const win = (mount === "flower" || mount === "sill") && others.find((o) => {
-      if (o.deco !== "window" || storyOf(o.y) !== k || Math.abs(y - o.y) > 5) return false;
+    // The whole visible window is a target, not just a narrow strip at the sill.
+    // Prefer the nearest free position so a nearby pot does not block the entire sill.
+    const windows = (mount === "flower" || mount === "sill") ? others.filter((o) => {
+      if (o.deco !== "window") return false;
       const b = boxOf(o);
-      return x >= b.l && x <= b.r;
-    });
+      return lx >= b.l - 8 && lx <= b.r + 8 && ly >= b.t - 8 && ly <= o.y + 12;
+    }).sort((a, b) => Math.abs(ly - a.y) - Math.abs(ly - b.y)) : [];
+    for (const win of windows) {
+      const b = boxOf(win);
+      const minX = b.l + 2 + half;
+      const maxX = b.r - 2 - (w - half);
+      const wanted = Math.round(Math.min(maxX, Math.max(minX, x)));
+      const candidates = Array.from({ length: maxX - minX + 1 }, (_, i) => minX + i)
+        .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted));
+      const freeX = candidates.find((candidate) => spotAllowed({ id: ignoreId ?? -1, kind, deco: item.deco, x: candidate, y: win.y }, others));
+      if (freeX !== undefined) return { x: freeX, y: win.y, ok: true };
+    }
+    if (windows.length) {
+      const win = windows[0];
+      const b = boxOf(win);
+      return { x: Math.round(Math.min(b.r - 2 - (w - half), Math.max(b.l + 2 + half, x))), y: win.y, ok: false };
+    }
     if (mount === "floor") {
       y = fy;
     } else if (mount === "ceiling") {
@@ -1215,10 +1246,6 @@
       y = Math.min(fy - 7, Math.max(fy - 44, y));
     } else if (mount === "flower" && Math.abs(y - fy) <= 7) {
       y = fy;
-    } else if (win) {
-      const b = boxOf(win);
-      y = win.y;
-      x = Math.min(b.r - 2 - (w - half), Math.max(b.l + 2 + half, x));
     } else if (mount === "sill") {
       y = fy;
     } else {
@@ -1323,15 +1350,14 @@
     const m = mode;
     stopPlacing(true);
     if (m.carry) { const a = myAvatar(); if (a && a.carry) a.carryUntil = performance.now() + 20000; }
+    lastTry = { x: gh.x, y: gh.y - 24 };
+    if (m.kind === "plant") {
+      send({ type: "plant", kind: m.itemKind || "flower", deco: m.deco || undefined, art: m.art, pot: m.pot, note: m.note, season: m.season || undefined, x: gh.x, y: gh.y });
+    } else {
+      send({ type: "relocate", id: m.id, x: gh.x, y: gh.y });
+    }
     const st = standBy(gh);
-    walkTo(st.x, () => {
-      if (m.kind === "plant") {
-        send({ type: "plant", kind: m.itemKind || "flower", deco: m.deco || undefined, art: m.art, pot: m.pot, note: m.note, season: m.season || undefined, x: gh.x, y: gh.y });
-      } else {
-        send({ type: "relocate", id: m.id, x: gh.x, y: gh.y });
-      }
-      lastTry = { x: gh.x, y: gh.y - 24 };
-    }, gh.x, st.y);
+    walkTo(st.x, null, gh.x, st.y);
   }
   let lastTry = null;
 
@@ -1359,13 +1385,13 @@
 
   function canMove(p) {
     const mine = me && me.owner && p.owner === me.owner;
-    return !!mine || !!(me && me.isOwner && p.kind === "furniture");
+    return !!mine || !!(me && me.isOwner);
   }
 
   function hitTest(lx, ly) {
     const roofY = 31 - yOff;
     const list = [...avatars.values()].reverse();
-    for (const a of list) {
+    for (const a of arranging ? [] : list) {
       if (a.leaving) continue;
       if (lx >= a.x - 5 && lx <= a.x + 5 && ly >= a.y - 20 && ly <= a.y) return { kind: "avatar", a };
     }
@@ -1375,11 +1401,12 @@
       if (p.deco || p.y - 16 < roofY) continue;
       if (lx >= p.x - 6 && lx <= p.x + 6 && ly >= p.y - 23 && ly <= p.y + 1) return { kind: "plant", p };
     }
-    for (let i = shop.plants.length - 1; i >= 0; i--) {
-      const p = shop.plants[i];
-      if (!p.deco || !FIXTURE_ART[p.deco]) continue;
+    const fixtures = shop.plants.filter((p) => p.deco && FIXTURE_ART[p.deco])
+      .sort((a, b) => sizeOf(a).w * sizeOf(a).h - sizeOf(b).w * sizeOf(b).h);
+    for (const p of fixtures) {
       const b = boxOf(p);
       const inside = lx >= b.l && lx < b.r && ly >= b.t && ly <= b.b;
+      if (inside && canMove(p)) return { kind: "plant", p };
       if (arranging && me && me.isOwner) {
         if (inside) return { kind: "plant", p };
         continue;
@@ -1450,7 +1477,7 @@
     const mine = me && me.owner && p.owner === me.owner;
     const flower = (p.kind || "flower") === "flower";
     const movable = canMove(p);
-    const removable = !!(me && me.isOwner && p.kind === "furniture");
+    const removable = movable;
     const fixtureName = p.deco ? (templates.find((t) => t.key === p.deco) || {}).name || "" : "";
     pop.innerHTML = `
       <div class="pop-head">
@@ -1471,8 +1498,8 @@
       ${flower || movable ? `<div class="row">
         ${flower ? `<button class="cta ${p.status === "bloom" ? "light" : ""}" data-a="water">${ico("drop")} 浇水</button>` : ""}
         ${flower && p.status === "bloom" && !mine && !p.claimedBy ? `<button class="cta grow" data-a="claim">${ico("flower")} 认领</button>` : ""}
-        ${movable ? `<button class="cta light ${flower ? "icon" : "grow"}" data-a="move" aria-label="挪位置">↔</button>` : ""}
-        ${removable ? `<button class="cta light" data-a="remove">搬走</button>` : ""}
+        ${movable ? `<button class="cta light grow" data-a="move" aria-label="挪位置">移动</button>` : ""}
+        ${removable ? `<button class="cta light" data-a="remove">移除</button>` : ""}
       </div>` : ""}`;
     const art = itemCanvas(p, 88, 88);
     art.className = "pop-art";
@@ -1618,7 +1645,7 @@
     const artKey = kind === "flower" ? "fs_art" : "fs_art_" + kind;
     const last = store.get(artKey, null);
     const artPresets = presets.filter((t) => !t.fixture);
-    const lastOk = typeof last === "string" && last.length === ART_LEN && (draw || artPresets.some((t) => t.art === last));
+    const lastOk = validDrawing(last, ART_LEN) && (draw || artPresets.some((t) => t.art === last));
     const seasonal = kind === "flower" ? artPresets.filter((t) => t.season === nowSeason()) : artPresets;
     const choices = seasonal.length ? seasonal : artPresets;
     const savedCard = artPresets.find((t) => t.art === last);
@@ -1626,7 +1653,8 @@
     const savedCustom = kind === "flower" && lastOk && !savedCard;
     const start = kind === "flower" ? savedCustom ? last : (choices[0] || { art: "0".repeat(ART_LEN) }).art
       : lastOk ? last : (choices[rand(choices.length)] || { art: "0".repeat(ART_LEN) }).art;
-    ed.art = start.split("");
+    ed.art = start.slice(0, ART_LEN).split("");
+    ed.palette = drawingPalette(start, ART_LEN, PAL);
     // a built-in piece (window, tank, ...) is placed as it is, never drawn on
     ed.deco = !lastOk && !artPresets.length && !draw && presets[0] ? presets[0].key : null;
     ed.preset = ed.deco || (artPresets.find((t) => t.art === start) || {}).key || null;
@@ -1638,7 +1666,7 @@
       <div class="ed-main">
         <canvas id="ed-grid" class="${draw ? "" : "fixed"}" width="176" height="${rows * 16}"></canvas>
         <div class="ed-side">
-          ${draw ? `<div class="ed-pal" id="ed-pal"></div>` : ""}
+          ${draw ? `<div class="ed-pal" id="ed-pal"></div><label class="ed-custom" title="修改选中的颜色，同色像素会一起变化">自选颜色<input type="color" id="ed-custom" aria-label="修改当前颜色" /></label>` : ""}
           ${kind === "flower" ? `<div class="ed-pots" id="ed-pots"></div>
             <fieldset class="season-tags"><legend>花期</legend>${SEASONS.map((se) =>
               `<button type="button" class="tog" data-tag="${se}" aria-pressed="false">${SEASON_NAMES[se]}</button>`).join("")}</fieldset>` : ""}
@@ -1760,6 +1788,10 @@
         } else {
           ed.deco = null;
           ed.art = t.art.split("");
+          ed.palette = PAL.slice();
+          if (pal) pal.querySelectorAll("button").forEach((b, i) => { if (i) b.style.background = ed.palette[i]; });
+          const custom = editor.querySelector("#ed-custom");
+          if (custom) custom.value = ed.palette[ed.color || 1];
         }
         ed.preset = t.key || null;
         markSel();
@@ -1773,15 +1805,26 @@
     for (let i = 0; pal && i < 16; i++) {
       const b = document.createElement("button");
       if (i === 0) b.className = "erase";
-      else b.style.background = PAL[i];
+      else b.style.background = ed.palette[i];
       b.setAttribute("aria-label", i === 0 ? "橡皮" : "颜色 " + i);
       if (i === ed.color) b.classList.add("sel");
       b.onclick = () => {
         ed.color = i;
+        if (i) editor.querySelector("#ed-custom").value = ed.palette[i];
         pal.querySelectorAll("button").forEach((x) => x.classList.remove("sel"));
         b.classList.add("sel");
       };
       pal.appendChild(b);
+    }
+    const custom = editor.querySelector("#ed-custom");
+    if (custom) {
+      custom.value = ed.palette[ed.color || 1];
+      custom.oninput = () => {
+        if (!ed.color) ed.color = 1;
+        ed.palette[ed.color] = custom.value;
+        pal.querySelectorAll("button").forEach((b, i) => { b.classList.toggle("sel", i === ed.color); if (i) b.style.background = ed.palette[i]; });
+        renderGrid();
+      };
     }
 
     const pots = editor.querySelector("#ed-pots");
@@ -1839,7 +1882,7 @@
         startPlacing({ kind: "plant", itemKind: "furniture", deco, art: "", pot: 0, note });
         return;
       }
-      const art = ed.art.join("");
+      const art = encodeDrawing(ed.art, ed.palette, PAL);
       const filled = ed.art.filter((v) => v !== "0").length;
       if (filled < 3) {
         grid.classList.remove("shake");
@@ -1996,12 +2039,15 @@
     closeEmotes();
     if (mode) stopPlacing();
     const draft = store.get("fs_sprite_draft", "");
-    ch.art = (mySprite || (validSprite(draft) ? draft : spriteFromLook(myLook))).split("");
+    const start = mySprite || (validSprite(draft) ? draft : spriteFromLook(myLook));
+    ch.art = start.slice(0, CHAR_LEN).split("");
+    ch.palette = drawingPalette(start, CHAR_LEN, CPAL);
     editor.innerHTML = `
       <div class="ed-main">
         <canvas id="ch-grid" width="${CHAR_W * 16}" height="${CHAR_H * 16}"></canvas>
         <div class="ed-side">
           <div class="ed-pal" id="ch-pal"></div>
+          <label class="ed-custom" title="修改选中的颜色，同色像素会一起变化">自选颜色<input type="color" id="ch-custom" aria-label="修改当前颜色" /></label>
           <div class="ch-prev"><canvas width="${CHAR_W * 2 + 3}" height="${CHAR_H + 2}"></canvas></div>
           <button class="cta light" id="ch-reset">原来的样子</button>
           <button class="cta light" id="ch-clear">清空</button>
@@ -2016,16 +2062,26 @@
     for (let i = 0; i < 16; i++) {
       const b = document.createElement("button");
       if (i === 0) b.className = "erase";
-      else b.style.background = CPAL[i];
+      else b.style.background = ch.palette[i];
       b.setAttribute("aria-label", i === 0 ? "橡皮" : "颜色 " + i);
       if (i === ch.color) b.classList.add("sel");
       b.onclick = () => {
         ch.color = i;
+        if (i) editor.querySelector("#ch-custom").value = ch.palette[i];
         pal.querySelectorAll("button").forEach((x) => x.classList.remove("sel"));
         b.classList.add("sel");
       };
       pal.appendChild(b);
     }
+    const custom = editor.querySelector("#ch-custom");
+    custom.value = ch.palette[ch.color || 1];
+    custom.oninput = () => {
+      if (!ch.color) ch.color = 1;
+      ch.palette[ch.color] = custom.value;
+      pal.querySelectorAll("button").forEach((b, i) => { b.classList.toggle("sel", i === ch.color); if (i) b.style.background = ch.palette[i]; });
+      store.set("fs_sprite_draft", encodeDrawing(ch.art, ch.palette, CPAL));
+      renderCharGrid();
+    };
 
     const grid = editor.querySelector("#ch-grid");
     const paint = (e) => {
@@ -2048,15 +2104,15 @@
     grid.addEventListener("pointermove", (e) => { if (ch.drawing) paint(e); });
     grid.addEventListener("pointerup", () => {
       ch.drawing = false;
-      store.set("fs_sprite_draft", ch.art.join(""));
+      store.set("fs_sprite_draft", encodeDrawing(ch.art, ch.palette, CPAL));
     });
     grid.addEventListener("contextmenu", (e) => e.preventDefault());
 
-    editor.querySelector("#ch-reset").onclick = () => { ch.art = spriteFromLook(myLook).split(""); renderCharGrid(); };
+    editor.querySelector("#ch-reset").onclick = () => { ch.art = spriteFromLook(myLook).split(""); ch.palette = CPAL.slice(); pal.querySelectorAll("button").forEach((b, i) => { if (i) b.style.background = ch.palette[i]; }); custom.value = ch.palette[ch.color || 1]; renderCharGrid(); };
     editor.querySelector("#ch-clear").onclick = () => { ch.art = "0".repeat(CHAR_LEN).split(""); renderCharGrid(); };
     editor.querySelector("#ch-cancel").onclick = closeEditor;
     editor.querySelector("#ch-wear").onclick = () => {
-      const art = ch.art.join("");
+      const art = encodeDrawing(ch.art, ch.palette, CPAL);
       if (ch.art.filter((v) => v !== "0").length < 8) {
         grid.classList.remove("shake");
         void grid.offsetWidth;
@@ -2098,7 +2154,7 @@
         ctx.fillRect(c * cell, r * cell, cell, cell);
       }
     }
-    const art = ch.art.join("");
+    const art = encodeDrawing(ch.art, ch.palette, CPAL);
     ctx.drawImage(spriteCanvas(art, false), 0, 0, CHAR_W * cell, CHAR_H * cell);
     ctx.fillStyle = "rgba(38,34,30,0.08)";
     for (let c = 1; c < CHAR_W; c++) ctx.fillRect(c * cell, 0, 1, CHAR_H * cell);
@@ -2139,7 +2195,7 @@
       ctx.drawImage(f, (grid.width - f.width * z) >> 1, grid.height - f.height * z, f.width * z, f.height * z);
       return;
     }
-    const art = ed.art.join("");
+    const art = encodeDrawing(ed.art, ed.palette, PAL);
     if (ed.kind === "flower") {
       ctx.drawImage(miniCanvas(art, ed.pot), 0, 0, ART_W * cell, (ART_H + 7) * cell);
     } else {
@@ -2165,7 +2221,7 @@
   function renderSill() {
     sillEl.innerHTML = "";
     for (const f of sill) {
-      if (typeof f.art !== "string" || f.art.length !== ART_LEN) continue;
+      if (!validDrawing(f.art, ART_LEN)) continue;
       const c = miniCanvas(f.art, f.pot || 0);
       c.title = (f.plantedBy || "路人") + (f.note ? " · " + f.note : "");
       sillEl.appendChild(c);
@@ -2360,7 +2416,18 @@
   // ---------- server sync ----------
   function send(o) {
     if (o.type === "plant" || o.type === "relocate") o.timezoneOffset = new Date().getTimezoneOffset();
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
+    if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; }
+    if (["plant", "relocate", "remove"].includes(o.type)) showNotice("连接已断开，重连后请重试");
+    return false;
+  }
+  let noticeTimer;
+  function showNotice(text) {
+    let el = $("#action-notice");
+    if (!el) { el = document.createElement("div"); el.id = "action-notice"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { el.hidden = true; }, 3500);
   }
 
   function applyState(s) {
@@ -2499,6 +2566,7 @@
         applyState(m.state);
         if (m.event) onEvent(m.event, prev);
       } else if (m.type === "error") {
+        showNotice(({ spot: "这里空间不足，请换个位置", owner: "请用物品主人或店主账号操作", slow: "操作太快，请稍等后重试", gone: "物品已不存在，请刷新", full: "花铺已满，请先移除一些物品" })[m.code] || "操作未成功，请重试");
         const a = myAvatar();
         const at = lastTry || (a ? { x: a.x, y: GY - 26 } : { x: 160, y: 100 });
         icon("no", at.x, at.y);
@@ -2528,7 +2596,8 @@
     const gh = mode.ghost;
     const onGhost = !!gh && Math.abs(lx - gh.x) <= 10 && ly >= gh.y - 30 && ly <= gh.y + 8;
     // grabbing the flower keeps it under the same spot of the finger instead of jumping
-    drag = { cx: e.clientX, cy: e.clientY, onGhost, moved: false, dx: onGhost ? gh.x - lx : 0, dy: onGhost ? gh.y - 11 - ly : 0 };
+    const anchor = isFixture(modeItem().deco) ? sizeOf(modeItem()).h / 2 : 11;
+    drag = { cx: e.clientX, cy: e.clientY, onGhost, moved: false, dx: onGhost ? gh.x - lx : 0, dy: onGhost ? gh.y - anchor - ly : 0 };
     try { cv.setPointerCapture(e.pointerId); } catch {}
   });
 
@@ -2550,7 +2619,7 @@
   function placeHere() {
     const gh = mode && mode.ghost;
     if (!gh) return;
-    if (!gh.ok) { icon("no", gh.x, gh.y - 26); tone([220], 0.06); return; }
+    if (!gh.ok) { showNotice("这里空间不足，请选择绿框位置"); icon("no", gh.x, gh.y - 26); tone([220], 0.06); return; }
     confirmPlacing(gh);
   }
 
