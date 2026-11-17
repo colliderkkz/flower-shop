@@ -265,6 +265,48 @@
     .ed-tpl button:hover { border-color: var(--ink); }
     .ed-tpl canvas { width: 22px; height: 44px; image-rendering: pixelated; }
     .ed-tpl button.fx { height: 50px; display: inline-flex; align-items: flex-end; }
+    /* flowers come as collectible cards, one pack per season */
+    .ed-cards { margin-bottom: 8px; max-width: 290px; }
+    .deck-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .deck-tabs { display: flex; gap: 4px; }
+    .deck-tabs .tog.now { position: relative; }
+    .deck-tabs .tog.now::after { content: ""; position: absolute; right: -3px; top: -3px; width: 4px; height: 4px; background: #e60012; border: 1px solid var(--ink); }
+    .deck { display: grid; grid-template-columns: repeat(5, 52px); gap: 5px; padding-top: 4px; min-height: 92px; }
+    .deck-cap { margin-top: 6px; min-height: 2.6em; max-width: 290px; }
+    .deck-season { margin-bottom: 6px; }
+    .season-tags { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+    .season-tags legend { margin-bottom: 4px; color: var(--muted); }
+    .season-tags .tog { min-height: 26px; padding: 2px 4px; }
+    .card:focus-visible, .deck-tabs button:focus-visible, .season-tags button:focus-visible { outline: 2px solid #e60012; outline-offset: 3px; }
+    .card {
+      --frame: #26221e; --face: #fbf6ea; --well: #e3efd8;
+      position: relative; width: 52px; height: 84px; padding: 2px; margin: 0;
+      border: 2px solid var(--frame); background: var(--face); color: #26221e;
+      display: flex; flex-direction: column; gap: 2px;
+      cursor: pointer; font: inherit; line-height: 12px; overflow: hidden;
+      transition: transform 0.12s steps(3);
+    }
+    .card .c-name { text-align: center; height: 12px; white-space: nowrap; }
+    .card .c-art { flex: 1; display: flex; align-items: flex-end; justify-content: center; background: var(--well); border: 1px solid var(--frame); }
+    .card canvas { width: 22px; height: 44px; image-rendering: pixelated; }
+    .card .c-foot { display: flex; justify-content: space-between; align-items: center; height: 12px; padding: 0 1px; }
+    .card .c-pips { display: flex; gap: 1px; }
+    .card .c-pips i { width: 4px; height: 4px; background: var(--frame); }
+    .card .c-got { position: absolute; right: 3px; top: 17px; padding: 0 1px; background: #ffffff; border: 1px solid var(--frame); }
+    .card.r2 { --frame: #2b5f8a; --face: #eef4fb; --well: #d9e7f5; }
+    .card.r3 { --frame: #a8741a; --face: #fff5d9; --well: #ffe4bc; }
+    .card.r3::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(120deg, transparent 0 38%, rgba(255, 143, 171, 0.35) 38% 46%,
+        rgba(78, 168, 222, 0.35) 46% 54%, rgba(255, 209, 102, 0.45) 54% 62%, transparent 62%) 0 0 / 60px 100%;
+    }
+    .card.r3:hover::after, .card.r3.sel::after { animation: holo 1.2s steps(6) infinite; }
+    @keyframes holo { to { background-position: 60px 0; } }
+    .card.back { --face: #e60012; --well: #c4000f; color: #ffffff; }
+    .card.back .c-art { align-items: center; background: repeating-conic-gradient(#e60012 0 25%, #c4000f 0 50%) 0 0 / 8px 8px; font-size: 24px; }
+    .card:hover:not(:disabled) { transform: translateY(-2px); }
+    .card.sel { transform: translateY(-4px); box-shadow: 0 4px 0 var(--ink); outline: 2px solid var(--ink); outline-offset: 1px; }
+    .card:disabled { cursor: default; opacity: 0.35; }
     .ed-main { display: flex; gap: 10px; align-items: flex-start; }
     .ed-kinds { display: flex; gap: 4px; margin-bottom: 8px; }
     .tog { border: 1px solid var(--ink); background: var(--panel); color: var(--ink); padding: 2px 8px; cursor: pointer; }
@@ -324,6 +366,8 @@
 
     @media (prefers-reduced-motion: reduce) {
       .shake { animation: none; }
+      .card { transition: none; }
+      .card.r3::after { animation: none !important; }
     }
   </style>
 </head>

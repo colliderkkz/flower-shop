@@ -8,10 +8,26 @@ export const ART_LEN = ART_W * ART_H;
 export const KINDS = ["flower", "jelly", "furniture"] as const;
 export type Kind = (typeof KINDS)[number];
 
-const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
+// Flowers belong to a season. In season they grow anywhere; out of season only in the greenhouse.
+// Calendar seasons use the visitor's local month: March–May, June–August, September–November,
+// December–February. The server uses real time and the browser's timezone offset (minutes west of UTC).
+export const SEASONS = ["spring", "summer", "autumn", "winter"] as const;
+export type Season = (typeof SEASONS)[number];
+export const isSeason = (v: unknown): v is Season => typeof v === "string" && (SEASONS as readonly string[]).includes(v);
+export function seasonAt(ms: number, timezoneOffset = 0): Season {
+  const m = new Date(ms - timezoneOffset * 60_000).getUTCMonth();
+  return m >= 2 && m <= 4 ? "spring" : m >= 5 && m <= 7 ? "summer" : m >= 8 && m <= 10 ? "autumn" : "winter";
+}
+
+// Flowers also carry their card: rarity (1 to 3 stars) and 花语, the meaning of the flower.
+type Raw = { key: string; name: string; kind?: Kind; season?: Season; rare?: number; lang?: string; rows: string[] };
+const RAW: Raw[] = [
   {
     key: "rose",
     name: "玫瑰",
+    season: "summer",
+    rare: 1,
+    lang: "爱",
     rows: [
       "0000f3f0000",
       "000f333f000",
@@ -31,6 +47,9 @@ const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
   {
     key: "sunflower",
     name: "向日葵",
+    season: "summer",
+    rare: 1,
+    lang: "仰慕",
     rows: [
       "00005550000",
       "00555d55500",
@@ -52,6 +71,9 @@ const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
   {
     key: "dandelion",
     name: "蒲公英",
+    season: "spring",
+    rare: 1,
+    lang: "自由",
     rows: [
       "00000000200",
       "000e202e000",
@@ -73,6 +95,9 @@ const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
   {
     key: "higanbana",
     name: "彼岸花",
+    season: "autumn",
+    rare: 3,
+    lang: "回忆",
     rows: [
       "30000300003",
       "03003030030",
@@ -92,6 +117,9 @@ const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
   {
     key: "tulip",
     name: "郁金香",
+    season: "spring",
+    rare: 2,
+    lang: "体贴",
     rows: [
       "00300300300",
       "00363636300",
@@ -111,6 +139,9 @@ const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
   {
     key: "lily",
     name: "铃兰",
+    season: "spring",
+    rare: 3,
+    lang: "幸福归来",
     rows: [
       "00099999000",
       "00900900900",
@@ -131,6 +162,9 @@ const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
   {
     key: "lavender",
     name: "薰衣草",
+    season: "summer",
+    rare: 3,
+    lang: "等待",
     rows: [
       "00000700000",
       "00707770700",
@@ -151,6 +185,9 @@ const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
   {
     key: "hydrangea",
     name: "绣球",
+    season: "summer",
+    rare: 2,
+    lang: "团聚",
     rows: [
       "00088788000",
       "00878888700",
@@ -165,6 +202,120 @@ const RAW: Array<{ key: string; name: string; kind?: Kind; rows: string[] }> = [
       "00000900000",
       "00000900000",
       "00000900000",
+    ],
+  },
+  // ---------- autumn and winter flowers ----------
+  {
+    key: "mum",
+    name: "菊花",
+    season: "autumn",
+    rare: 1,
+    lang: "长寿",
+    rows: [
+      "00050505000",
+      "05055555050",
+      "00556665500",
+      "05566666550",
+      "00556665500",
+      "05055555050",
+      "00050905000",
+      "00000900000",
+      "0a000900000",
+      "0aa00900aa0",
+      "00aa0909a00",
+      "000a0990000",
+      "00000900000",
+      "00000900000",
+    ],
+  },
+  {
+    key: "osmanthus",
+    name: "桂花",
+    season: "autumn",
+    rare: 2,
+    lang: "吉祥",
+    rows: [
+      "000bbb00000",
+      "00bb6bbbb00",
+      "0bb6d6bb6b0",
+      "0b6bbbb6db0",
+      "bbbd6bbbbb0",
+      "0bbbb6b6bb0",
+      "00bb6dbbb00",
+      "000bbbbb000",
+      "00000c00000",
+      "00000c00000",
+      "0000cc00000",
+      "00000c00000",
+      "00000c00000",
+    ],
+  },
+  {
+    key: "camellia",
+    name: "山茶",
+    season: "winter",
+    rare: 1,
+    lang: "理想的爱",
+    rows: [
+      "00033333000",
+      "00333f33300",
+      "0333ddd3330",
+      "033fd5df330",
+      "0333ddd3330",
+      "00333f33300",
+      "0bb03330bb0",
+      "0bbb090bbb0",
+      "00bb090bb00",
+      "00000900000",
+      "0bb00900000",
+      "00bb0900000",
+      "00000900000",
+    ],
+  },
+  {
+    key: "narcissus",
+    name: "水仙",
+    season: "winter",
+    rare: 2,
+    lang: "思念",
+    rows: [
+      "00002220000",
+      "00222222200",
+      "02225652220",
+      "02256665220",
+      "02225652220",
+      "00222222200",
+      "00002920000",
+      "0a000900a00",
+      "0a000900a00",
+      "0aa00900aa0",
+      "00a00900a00",
+      "00aa090aa00",
+      "000a090a000",
+      "000aa9aa000",
+      "00000900000",
+    ],
+  },
+  {
+    key: "plum",
+    name: "梅花",
+    season: "winter",
+    rare: 3,
+    lang: "坚强",
+    rows: [
+      "00400000040",
+      "04f40004f40",
+      "0040c000400",
+      "00000c0c000",
+      "040000cc000",
+      "4f40ccc0000",
+      "0400c0c0440",
+      "00000c04f40",
+      "00000cc0440",
+      "00000c00000",
+      "0000cc00000",
+      "00000c00000",
+      "00000c00000",
     ],
   },
   // ---------- jellyfish: they float in the air ----------
@@ -352,8 +503,10 @@ export const FIXTURES: Record<string, { name: string; w: number; h: number; belo
 };
 export const isFixture = (key: unknown): key is string => typeof key === "string" && Object.hasOwn(FIXTURES, key);
 
-export const TEMPLATES: Array<{ key: string; name: string; kind: Kind; art: string; fixture?: true }> = [
-  ...RAW.map((t) => ({ key: t.key, name: t.name, kind: t.kind ?? ("flower" as Kind), art: normalize(t.rows) })),
+export const TEMPLATES: Array<{
+  key: string; name: string; kind: Kind; art: string; fixture?: true; season?: Season; rare?: number; lang?: string;
+}> = [
+  ...RAW.map(({ rows, kind, ...t }) => ({ ...t, kind: kind ?? ("flower" as Kind), art: normalize(rows) })),
   ...Object.entries(FIXTURES).map(([key, f]) => ({ key, name: f.name, kind: "furniture" as Kind, art: "", fixture: true as const })),
 ];
 

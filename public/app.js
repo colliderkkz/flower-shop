@@ -78,11 +78,30 @@
       : d === 0 || sill || wall;
     if (!fits) return false;
     if (mount !== "ceiling" && b.r > 115 && b.l < 131) return false;
+    if (p.kind === "flower" && !seasonOk(p.season, p.y)) return false;
     return !others.some((o) => {
       if (o.id === p.id || onSill(p, o) || onSill(o, p)) return false;
       const c = boxOf(o);
       return b.l < c.r && c.l < b.r && b.t < c.b && c.t < b.b;
     });
+  }
+
+  // ---------- seasons: in-season flowers grow anywhere, the rest only in the greenhouse ----------
+  // Calendar seasons follow this browser's local month; server checks use its timezone offset.
+  const SEASONS = ["spring", "summer", "autumn", "winter"];
+  const SEASON_NAMES = { spring: "春", summer: "夏", autumn: "秋", winter: "冬" };
+  function seasonAt(ms) {
+    const m = new Date(ms).getMonth();
+    return m >= 2 && m <= 4 ? "spring" : m >= 5 && m <= 7 ? "summer" : m >= 8 && m <= 10 ? "autumn" : "winter";
+  }
+  const nowSeason = () => seasonAt(Date.now());
+  // the greenhouse floor (1 = 1F), 0 for none; the top floor unless the owner picked another
+  function greenhouseFloor() {
+    const h = shop.config && shop.config.house;
+    return h && Number.isInteger(h.greenhouse) ? h.greenhouse : MAX_STORIES;
+  }
+  function seasonOk(season, y) {
+    return !season || season === nowSeason() || Math.floor((FLOOR_Y - y) / STORY_H) + 1 === greenhouseFloor();
   }
 
   function storyOf(y) {
@@ -183,7 +202,13 @@
   let lastPointerType = "mouse";
   // night mode follows the clock unless you pick day or night yourself
   let nightPref = store.get("fs_night", null); // true | false | null (follow the clock)
-  const clockNight = () => { const hr = new Date().getHours(); return hr < 6 || hr >= 19; };
+  // Local time with a seasonal daylight curve; the indoor night toggle leaves the window clock alone.
+  const clockNight = () => {
+    const d = new Date();
+    const t = d.getHours() + d.getMinutes() / 60;
+    const { rise, set } = sunTimes(d);
+    return t < rise - 0.5 || t >= set + 0.5;
+  };
   const isNight = () => (nightPref === null ? clockNight() : nightPref);
   let loginOn = false; // the server has an X app configured
   let xUser = null; // { handle, name, avatar } when signed in with X
@@ -398,43 +423,165 @@
     } catch {}
   }
 
-  // ---------- the room ----------
-  function skyColor(hr) {
-    if (hr < 6 || hr >= 19) return "#1f2747";
-    if (hr === 6 || hr === 17 || hr === 18) return "#f6c1a8";
-    return "#cfe9f7";
+  // ---------- the view from the windows: it follows the visitor's own clock and calendar ----------
+  // sunrise and sunset in local hours, for a mid-northern latitude (about 35°N):
+  // roughly 7:10 / 16:50 at midwinter and 4:50 / 19:10 at midsummer
+  function sunTimes(d) {
+    const day = Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 864e5);
+    const len = 12 + 2.3 * Math.cos(((day - 172) / 365) * Math.PI * 2);
+    return { rise: 12 - len / 2, set: 12 + len / 2 };
   }
 
-  // the sky outside right now; drawRoom() updates it every frame
-  let skyNow = { skyCol: skyColor(12), night: false, winter: false };
+  const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  function mixHex(a, b, t) {
+    const A = hexRgb(a);
+    const B = hexRgb(b);
+    return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join("");
+  }
 
-  function drawSkyWindow(c, wx, wy, now, wh = 29) {
-    const { skyCol, night, winter } = skyNow;
+  // the colours and lights in the sky at local time d; drawRoom() works it out once a frame
+  function skyState(d) {
+    const t = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+    const { rise, set } = sunTimes(d);
+    // [hour, top of the sky, horizon]
+    const keys = [
+      [rise - 1, "#141a36", "#24305a"],
+      [rise - 0.4, "#2d3166", "#9a6b8f"],
+      [rise, "#6f7fbf", "#f6b48f"],
+      [rise + 1.2, "#8fcdf0", "#dcf0f9"],
+      [set - 1.3, "#8fcdf0", "#dcf0f9"],
+      [set - 0.4, "#a7c3e2", "#f7cf94"],
+      [set, "#6f78b5", "#f39a6b"],
+      [set + 0.6, "#2a2f62", "#6b4f7d"],
+      [set + 1.2, "#141a36", "#24305a"],
+    ];
+    let top = keys[0][1];
+    let bottom = keys[0][2];
+    for (let i = 0; i + 1 < keys.length; i++) {
+      const [t0, a0, b0] = keys[i];
+      const [t1, a1, b1] = keys[i + 1];
+      if (t >= t0 && t < t1) {
+        top = mixHex(a0, a1, (t - t0) / (t1 - t0));
+        bottom = mixHex(b0, b1, (t - t0) / (t1 - t0));
+      }
+    }
+    // the sky in stepped bands, one per few pixels, so it stays pixel art
+    const bands = [0, 1, 2, 3, 4, 5].map((i) => mixHex(top, bottom, i / 5));
+    const sun = (t - rise) / (set - rise); // 0 at sunrise, 1 at sunset
+    const dark = t < rise - 0.4 || t > set + 0.6 ? 1 : t < rise ? (rise - t) / 0.4 : t > set ? (t - set) / 0.6 : 0;
+    const moon = ((t - set + 24) % 24) / (24 - (set - rise)); // 0 at sunset, 1 at sunrise
+    const phase = (((d.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 864e5) % 29.530588) / 29.530588; // 0 new, 0.5 full
+    const season = seasonAt(d.getTime());
+    return { bands, sun, dark, moon, phase, season, hour: d.getHours() };
+  }
+  let skyNow = null; // set on the first frame
+
+  // far hills and near rooftops, as pixel heights above the bottom of the window
+  const SKYLINE = (() => {
+    const hills = [];
+    const roofs = [];
+    for (let i = 0; i < 160; i++) {
+      hills.push(Math.round(6 + 2 * Math.sin(i / 9) + 1.5 * Math.sin(i / 4.3 + 1)));
+      roofs.push(0);
+    }
+    for (let i = 0, n = 7; i < 160; ) {
+      n = (n * 37 + 11) % 101;
+      const w = 5 + (n % 5);
+      for (let k = 0; k < w && i + k < 160; k++) roofs[i + k] = 2 + (n % 4);
+      i += w + (n % 3);
+    }
+    return { hills, roofs };
+  })();
+  const HILLS = { spring: "#9ccf8a", summer: "#6fae5f", autumn: "#d29a54", winter: "#dfe6ea" };
+
+  // p: the window piece, so each window looks out on its own stretch of town, lower from higher floors
+  function drawSkyWindow(c, wx, wy, now, wh = 29, p = {}) {
+    const { bands, sun, dark, moon, phase, season, hour } = skyNow || (skyNow = skyState(new Date()));
     const ih = wh - 2;
+    const bottom = wy + ih; // the last row of sky inside the frame
     R(c, wx, wy, 63, wh, INK);
-    R(c, wx + 1, wy + 1, 61, ih, skyCol);
+    for (let r = 0; r < ih; r++) R(c, wx + 1, wy + 1 + r, 61, 1, bands[Math.min(5, Math.floor((r / ih) * 6))]);
     c.save();
     c.beginPath();
     c.rect(wx + 1, wy + 1, 61, ih);
     c.clip();
-    if (night) {
-      for (const [sx, sy] of [[7, 5], [18, 10], [27, 4], [40, 8], [56, 17], [13, 15]]) {
-        if (sy < ih && Math.floor(now / 900 + sx + wy) % 5 !== 0) R(c, wx + sx, wy + sy, 1, 1, "#fdf0c2");
-      }
-      R(c, wx + 49, wy + 4, 6, 6, "#fdf0c2");
-      R(c, wx + 51, wy + 3, 6, 6, skyCol);
+
+    // stars come out as it gets dark
+    const stars = [[7, 5], [18, 10], [27, 4], [40, 8], [56, 17], [13, 15], [47, 3], [34, 13]];
+    stars.forEach(([sx, sy], i) => {
+      if (i / stars.length < dark && sy < ih - 8 && Math.floor(now / 900 + sx + wy) % 5 !== 0) R(c, wx + sx, wy + sy, 1, 1, "#fdf0c2");
+    });
+
+    // the sun crosses from sunrise to sunset; the moon crosses the night, in tonight's phase
+    const arc = (f) => ({ x: Math.round(wx + 3 + f * 54), y: Math.round(bottom - 3 - Math.sin(Math.PI * f) * (ih - 10)) });
+    if (sun > -0.04 && sun < 1.04) {
+      const f = Math.min(1, Math.max(0, sun));
+      const { x, y } = arc(f);
+      const col = mixHex("#fff6c8", "#ff8a3d", (1 - Math.sin(Math.PI * f)) ** 2);
+      R(c, x + 1, y, 2, 1, col);
+      R(c, x, y + 1, 4, 2, col);
+      R(c, x + 1, y + 3, 2, 1, col);
     } else {
-      const cx = wx - 13 + ((now / 160 - wy) % 100);
-      R(c, cx, wy + 6, 10, 3, "#ffffff");
-      R(c, cx + 2, wy + 4, 5, 2, "#ffffff");
-      R(c, cx + 34, wy + 13, 8, 2, "#ffffff");
-      R(c, cx + 35, wy + 12, 4, 1, "#ffffff");
+      const { x, y } = arc(moon);
+      const k = Math.cos(phase * Math.PI * 2);
+      for (let j = 0; j < 5; j++) {
+        for (let i = 0; i < 5; i++) {
+          if ((j === 0 || j === 4) && (i === 0 || i === 4)) continue;
+          const u = (i - 2) / 2.5;
+          const w = Math.sqrt(Math.max(0, 1 - ((j - 2) / 2.5) ** 2));
+          const lit = phase < 0.5 ? u > k * w : u < -k * w; // waxing lights the right side first
+          R(c, x + i, y + j, 1, 1, lit ? "#fdf0c2" : mixHex(bands[0], "#fdf0c2", 0.12));
+        }
+      }
     }
-    if (winter) {
+
+    // clouds drift by in daylight, tinted by the horizon at dawn and dusk
+    if (dark < 0.8) {
+      const cl = mixHex(mixHex("#ffffff", bands[5], 0.35), bands[0], dark);
+      const cx = wx - 13 + ((now / 160 - wy - (p.x || 0)) % 100);
+      R(c, cx, wy + 6, 10, 3, cl);
+      R(c, cx + 2, wy + 4, 5, 2, cl);
+      R(c, cx + 34, wy + 13, 8, 2, cl);
+      R(c, cx + 35, wy + 12, 4, 1, cl);
+    }
+
+    // the town outside: hills, then rooftops that sink lower the higher the floor
+    const story = Number.isFinite(p.y) ? storyOf(p.y) : 0;
+    const scale = Math.max(0.35, 1 - story * 0.08);
+    const off = Math.abs(Math.round((p.x || 0) * 3 + (p.y || 0) * 5)) % 160;
+    const hill = mixHex(HILLS[season], "#1c2442", dark * 0.85);
+    const roof = mixHex(season === "winter" ? "#a99c95" : "#b5a59a", "#141a33", dark * 0.9);
+    const snow = mixHex("#ffffff", "#5a6488", dark * 0.8);
+    for (let i = 0; i < 61; i++) {
+      const col = (i + off) % 160;
+      const hh = SKYLINE.hills[col];
+      R(c, wx + 1 + i, bottom - hh + 1, 1, hh, hill);
+      const rh = Math.max(1, Math.round(SKYLINE.roofs[col] * scale));
+      R(c, wx + 1 + i, bottom - rh + 1, 1, rh, roof);
+      if (season === "winter") R(c, wx + 1 + i, bottom - rh + 1, 1, 1, snow);
+      // lit windows after dark; fewer of them in the small hours
+      const late = hour >= 1 && hour < 5;
+      if (dark > 0.5 && rh >= 3 && col % 4 === 1 && (col * 13 + hour) % (late ? 5 : 3) === 0) R(c, wx + 1 + i, bottom - 1, 1, 1, "#ffd27a");
+    }
+
+    // the season in the air: snow, spring petals, autumn leaves, summer fireflies
+    if (season === "winter") {
       for (let i = 0; i < 12; i++) {
         const sx = wx + 1 + ((i * 17 + now / 220 * (1 + (i % 3) * 0.4)) % 61);
         const sy = wy + 1 + ((now / (70 + (i % 4) * 25) + i * 23) % ih);
         R(c, sx, sy, 1, 1, "#ffffff");
+      }
+    } else if (season === "spring" || season === "autumn") {
+      const cols = season === "spring" ? ["#ffc4d6", "#ff9fbf"] : ["#d9822b", "#b5541e"];
+      for (let i = 0; i < 5; i++) {
+        const sx = wx + 1 + ((i * 23 + now / 260) % 61);
+        const sy = wy + 1 + ((now / (110 + i * 30) + i * 31) % ih);
+        R(c, sx, sy, 1 + (i % 2), 1, cols[i % 2]);
+      }
+    } else if (dark > 0.6) {
+      for (let i = 0; i < 4; i++) {
+        if (Math.floor(now / 600 + i * 3) % 4 === 0) continue;
+        R(c, wx + 6 + ((i * 17 + Math.floor(now / 1500)) % 50), bottom - 4 - ((i * 5 + Math.floor(now / 800)) % 6), 1, 1, "#d8f27a");
       }
     }
     c.restore();
@@ -457,14 +604,9 @@
   }
 
   function drawRoom(now) {
-    const d = new Date();
-    const hr = d.getHours();
-    const month = d.getMonth();
-    const winter = month >= 10 || month <= 1;
-    const night = isNight();
-    const skyCol = night ? skyColor(0) : clockNight() ? skyColor(12) : skyColor(hr);
+    skyNow = skyState(new Date());
+    const skyCol = skyNow.bands[2];
     const roofY = 31 - yOff; // always 31 scene-px below the top of the canvas
-    skyNow = { skyCol, night, winter };
 
     // open door panel outside the left wall (1F)
     R(g, 3, 108, 13, 64, INK);
@@ -479,6 +621,28 @@
     R(g, 18, 152, RW - 18, 20, "#efe3cf");
     R(g, 18, 151, RW - 18, 1, "#d9c6a8");
     for (let x = 26; x < RW; x += 10) R(g, x, 152, 1, 20, "#e3d4bc");
+
+    // the greenhouse floor: glass walls with a glint on each pane, warm and green whatever the season
+    const gh = greenhouseFloor() - 1;
+    if (gh >= 0 && gh <= topStory) {
+      const fy = FLOOR_Y - gh * STORY_H;
+      const top = gh === topStory ? roofY : fy - STORY_H + 4;
+      R(g, 18, top, RW - 18, fy - top, "#e4f3ea");
+      R(g, 18, top + ((fy - top) >> 1), RW - 18, 1, "#c3e1d0");
+      for (let x = 30; x < RW; x += 22) {
+        R(g, x, top, 1, fy - top, "#c3e1d0");
+        R(g, x + 4, top + 4, 1, 5, "#ffffff");
+        R(g, x + 5, top + 3, 1, 3, "#ffffff");
+      }
+      R(g, 18, fy - 3, RW - 18, 3, "#8a6a4a"); // planting bed
+      R(g, 18, fy - 4, RW - 18, 1, "#68b054");
+      // little green sign with a sprout
+      R(g, 20, top + 3, 11, 8, INK);
+      R(g, 21, top + 4, 9, 6, "#4b8b3b");
+      R(g, 25, top + 6, 1, 3, "#ffffff");
+      R(g, 23, top + 5, 2, 1, "#ffffff");
+      R(g, 26, top + 6, 2, 1, "#ffffff");
+    }
 
     // exterior walls, ceiling, roof
     R(g, 15, roofY, 3, 107 - roofY, INK);
@@ -629,8 +793,8 @@
       R(c, 69, 116, 2, 2, "#d9a066");
       R(c, 70, 118, 1, 1, "#c08552");
     } },
-    window: { x0: 74, y0: 66, draw(c, now) {
-      drawSkyWindow(c, 43, 37, now);
+    window: { x0: 74, y0: 66, draw(c, now, p) {
+      drawSkyWindow(c, 43, 37, now, 29, p);
     } },
     tank: { x0: 96, y0: 66, draw(c, now) {
       R(c, 90, 52, 13, 1, INK);
@@ -1069,7 +1233,7 @@
       if (bestY !== null) y = bestY;
       y = Math.min(fy - 7, Math.max(fy - 44, y));
     }
-    const ok = spotAllowed({ id: ignoreId ?? -1, kind, deco: item.deco, x, y }, others);
+    const ok = spotAllowed({ id: ignoreId ?? -1, kind, deco: item.deco, season: item.season, x, y }, others);
     return { x, y, ok };
   }
 
@@ -1095,7 +1259,7 @@
 
   // what the pointer is carrying while placing or moving
   function modeItem() {
-    return { kind: mode.itemKind || "flower", deco: mode.deco || "" };
+    return { kind: mode.itemKind || "flower", deco: mode.deco || "", season: mode.season || "" };
   }
 
   function drawGhost(now) {
@@ -1129,9 +1293,18 @@
     R(g, f.r, f.b - 2, 1, 3, c);
   }
 
+  function sayMine(text) {
+    const a = myAvatar();
+    if (!a) return;
+    a.bubble = text;
+    a.bubbleUntil = performance.now() + 3500;
+  }
+  const greenhouseHint = () => (greenhouseFloor() ? `要种在${greenhouseFloor()}F温室` : "现在没有温室");
+
   function startPlacing(m) {
     closePop();
     closeEmotes();
+    if (m.itemKind === "flower" && m.season && m.season !== nowSeason()) sayMine(greenhouseHint());
     mode = m;
     mode.ghost = null;
     $("#b-plant").classList.add("on");
@@ -1153,7 +1326,7 @@
     const st = standBy(gh);
     walkTo(st.x, () => {
       if (m.kind === "plant") {
-        send({ type: "plant", kind: m.itemKind || "flower", deco: m.deco || undefined, art: m.art, pot: m.pot, note: m.note, x: gh.x, y: gh.y });
+        send({ type: "plant", kind: m.itemKind || "flower", deco: m.deco || undefined, art: m.art, pot: m.pot, note: m.note, season: m.season || undefined, x: gh.x, y: gh.y });
       } else {
         send({ type: "relocate", id: m.id, x: gh.x, y: gh.y });
       }
@@ -1288,6 +1461,7 @@
                 ${p.avatar ? `<img class="av" src="${esc(avatarSrc(p.avatar))}" alt="" />` : ""}
                 <span><b>${esc(p.plantedBy || p.handle)}</b><br /><span class="muted">@${esc(p.handle)}</span></span></a>`
             : `<b>${esc(p.plantedBy || "路人")}</b>`}
+          ${p.season ? `<div class="muted">${SEASON_NAMES[p.season]}季花${Math.floor((FLOOR_Y - p.y) / STORY_H) + 1 === greenhouseFloor() ? " · 温室" : ""}</div>` : ""}
           ${p.note ? `<div class="pop-note">${esc(p.note)}</div>` : ""}
           ${p.claimedBy ? `<div class="muted" style="margin-top:4px">${ico("flower")} ${esc(p.claimedBy)} 认领了</div>` : ""}
           ${p.water ? `<div class="muted" style="margin-top:4px">${ico("drop")} ${p.water}</div>` : ""}
@@ -1313,7 +1487,7 @@
       const st = standBy(cur);
       if (a === "water") walkTo(st.x, () => send({ type: "water", id: cur.id }), cur.x, st.y);
       else if (a === "claim") walkTo(st.x, () => send({ type: "claim", id: cur.id }), cur.x, st.y);
-      else if (a === "move") startPlacing({ kind: "move", itemKind: cur.kind || "flower", deco: cur.deco || "", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status });
+      else if (a === "move") startPlacing({ kind: "move", itemKind: cur.kind || "flower", deco: cur.deco || "", season: cur.season || "", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status });
       else if (a === "remove") { send({ type: "remove", id: cur.id }); tone([440, 330], 0.05); }
     };
     const c = toClient(p.x, frameOf(p).t);
@@ -1429,7 +1603,7 @@
   }
 
   // ---------- add-something editor ----------
-  const ed = { kind: store.get("fs_kind", "flower"), art: null, color: 3, pot: 0, drawing: false, erase: false, preset: null, deco: null };
+  const ed = { kind: store.get("fs_kind", "flower"), art: null, color: 3, pot: 0, drawing: false, erase: false, preset: null, deco: null, season: null };
 
   function openEditor() {
     closePop();
@@ -1445,7 +1619,13 @@
     const last = store.get(artKey, null);
     const artPresets = presets.filter((t) => !t.fixture);
     const lastOk = typeof last === "string" && last.length === ART_LEN && (draw || artPresets.some((t) => t.art === last));
-    const start = lastOk ? last : (artPresets[rand(artPresets.length)] || { art: "0".repeat(ART_LEN) }).art;
+    const seasonal = kind === "flower" ? artPresets.filter((t) => t.season === nowSeason()) : artPresets;
+    const choices = seasonal.length ? seasonal : artPresets;
+    const savedCard = artPresets.find((t) => t.art === last);
+    // Open the current pack first; a saved custom drawing retains its own season tag.
+    const savedCustom = kind === "flower" && lastOk && !savedCard;
+    const start = kind === "flower" ? savedCustom ? last : (choices[0] || { art: "0".repeat(ART_LEN) }).art
+      : lastOk ? last : (choices[rand(choices.length)] || { art: "0".repeat(ART_LEN) }).art;
     ed.art = start.split("");
     // a built-in piece (window, tank, ...) is placed as it is, never drawn on
     ed.deco = !lastOk && !artPresets.length && !draw && presets[0] ? presets[0].key : null;
@@ -1459,7 +1639,9 @@
         <canvas id="ed-grid" class="${draw ? "" : "fixed"}" width="176" height="${rows * 16}"></canvas>
         <div class="ed-side">
           ${draw ? `<div class="ed-pal" id="ed-pal"></div>` : ""}
-          ${kind === "flower" ? `<div class="ed-pots" id="ed-pots"></div>` : ""}
+          ${kind === "flower" ? `<div class="ed-pots" id="ed-pots"></div>
+            <fieldset class="season-tags"><legend>花期</legend>${SEASONS.map((se) =>
+              `<button type="button" class="tog" data-tag="${se}" aria-pressed="false">${SEASON_NAMES[se]}</button>`).join("")}</fieldset>` : ""}
           <div class="ed-fields">
             <input class="inp" id="ed-name" maxlength="12" placeholder="署名" value="${esc(myName)}" />
             <input class="inp" id="ed-note" maxlength="24" placeholder="字条" />
@@ -1477,9 +1659,91 @@
 
     const tpl = editor.querySelector("#ed-tpl");
     const blank = { key: "", art: "0".repeat(ART_LEN) };
-    const markSel = () => tpl.querySelectorAll("button").forEach((x) => x.classList.toggle("sel",
-      x.dataset.fx ? x.dataset.key === ed.deco : !draw && !ed.deco && x.dataset.key === (ed.preset || "")));
-    for (const t of draw ? [...artPresets, blank, ...presets.filter((t) => t.fixture)] : presets) {
+    const cards = kind === "flower";
+    const markSel = () => {
+      tpl.querySelectorAll("button[data-key]").forEach((x) => x.classList.toggle("sel",
+        x.dataset.fx ? x.dataset.key === ed.deco : (cards || !draw) && !ed.deco && x.dataset.key === (ed.preset || "")));
+      if (cards) tpl.querySelectorAll(".card").forEach((x) => x.setAttribute("aria-pressed", String(x.classList.contains("sel"))));
+      if (cards) captionDeck();
+    };
+    // flowers: a collectible card set, one pack per season; the current season's pack opens first
+    const allFlowers = templates.filter((t) => t.kind === "flower" && !t.fixture);
+    const allowed = new Set(artPresets.map((t) => t.key));
+    const captionDeck = () => {
+      const cap = tpl.querySelector(".deck-cap");
+      const t = allFlowers.find((t) => t.key === ed.preset);
+      const season = t ? t.season : ed.season;
+      const where = season && season !== nowSeason() ? ` · ${greenhouseHint()}` : " · 当季，可种在任意房间";
+      cap.textContent = t ? `${t.name} · ${t.lang || ""}${where}` : `自绘花 · ${SEASON_NAMES[ed.season]}季${where}`;
+      editor.querySelectorAll("[data-tag]").forEach((b) => {
+        const selected = b.dataset.tag === season;
+        b.classList.toggle("on", selected);
+        b.setAttribute("aria-pressed", String(selected));
+        b.disabled = !!t; // preset seasons are fixed; custom flowers choose their tag here
+      });
+    };
+    const renderDeck = () => {
+      const got = store.get("fs_cards", {});
+      const pack = allFlowers.filter((t) => t.season === ed.season);
+      tpl.innerHTML = `
+        <div class="deck-head">
+          <div class="deck-tabs">${SEASONS.map((se) => `<button class="tog ${se === ed.season ? "on" : ""} ${se === nowSeason() ? "now" : ""}"
+            data-season="${se}" title="${se === nowSeason() ? "当季" : "温室"}">${SEASON_NAMES[se]}</button>`).join("")}</div>
+          <span class="muted">收集 ${allFlowers.filter((t) => got[t.key]).length}/${allFlowers.length}</span>
+        </div>
+        <div class="deck-season muted">${SEASON_NAMES[nowSeason()]}季上新${greenhouseFloor() ? ` · ${greenhouseFloor()}F温室可种四季花` : " · 未开设温室"}</div>
+        <div class="deck"></div>
+        <div class="deck-cap muted"></div>`;
+      const deck = tpl.querySelector(".deck");
+      for (const t of draw ? [...pack, blank] : pack) {
+        const b = document.createElement("button");
+        b.dataset.key = t.key;
+        if (!t.key) {
+          b.className = "card back";
+          b.title = "自己画";
+          b.innerHTML = `<span class="c-name">自己画</span><span class="c-art"><b>+</b></span><span class="c-foot"></span>`;
+        } else {
+          const no = String(allFlowers.indexOf(t) + 1).padStart(2, "0");
+          b.className = `card r${t.rare || 1}`;
+          b.title = allowed.has(t.key) ? t.name : `${t.name}（店主没开放）`;
+          b.disabled = !allowed.has(t.key);
+          b.innerHTML = `<span class="c-name">${esc(t.name)}</span><span class="c-art"></span>
+            <span class="c-foot"><span>${no}</span><span class="c-pips">${"<i></i>".repeat(t.rare || 1)}</span></span>
+            ${got[t.key] ? `<span class="c-got">×${got[t.key]}</span>` : ""}`;
+          b.querySelector(".c-art").appendChild(miniCanvas(t.art, ed.pot, "bloom", "flower"));
+        }
+        b.onclick = () => {
+          ed.art = t.art.split("");
+          ed.preset = t.key || null;
+          markSel();
+          renderGrid();
+        };
+        deck.appendChild(b);
+      }
+      tpl.querySelectorAll("[data-season]").forEach((b) => {
+        b.onclick = () => {
+          ed.season = b.dataset.season;
+          // switching packs picks that pack's first card you may plant
+          const first = allFlowers.find((t) => t.season === ed.season && allowed.has(t.key));
+          ed.art = first ? first.art.split("") : blank.art.split("");
+          ed.preset = first ? first.key : null;
+          renderDeck();
+          renderGrid();
+        };
+      });
+      markSel();
+    };
+    if (cards) {
+      tpl.className = "ed-cards";
+      const startCard = allFlowers.find((t) => t.key === ed.preset);
+      const savedSeason = savedCustom && store.get("fs_art_season", null);
+      ed.season = startCard ? startCard.season : SEASONS.includes(savedSeason) ? savedSeason : nowSeason();
+      editor.querySelectorAll("[data-tag]").forEach((b) => {
+        b.onclick = () => { ed.season = b.dataset.tag; renderDeck(); };
+      });
+      renderDeck();
+    }
+    for (const t of cards ? [] : draw ? [...artPresets, blank, ...presets.filter((t) => t.fixture)] : presets) {
       const b = document.createElement("button");
       b.title = t.name || "";
       b.dataset.key = t.key;
@@ -1547,6 +1811,7 @@
       if (c < 0 || c >= ART_W || row < 0 || row >= ART_H) return;
       const v = (ed.erase ? 0 : ed.color).toString(16);
       if (ed.deco) { ed.deco = null; markSel(); renderGrid(); }
+      if (cards && ed.preset) { ed.preset = null; markSel(); } // drawn over: now it's your own flower
       if (ed.art[row * ART_W + c] !== v) {
         ed.art[row * ART_W + c] = v;
         renderGrid();
@@ -1588,12 +1853,14 @@
       if (kind === "flower") lastArt = art;
       store.set(artKey, art);
       closeEditor();
-      startPlacing({ kind: "plant", itemKind: kind, art, pot: kind === "flower" ? ed.pot : 0, note });
+      const season = kind === "flower" ? (allFlowers.find((t) => t.art === art) || {}).season || ed.season : "";
+      if (kind === "flower") store.set("fs_art_season", season);
+      startPlacing({ kind: "plant", itemKind: kind, art, pot: kind === "flower" ? ed.pot : 0, note, season });
     };
 
     // the drawing grid shrinks on small screens, one whole pixel per cell at a time
     const z = uiZoom(editor);
-    const cell = Math.max(6, Math.min(16, Math.floor((window.innerHeight / z - 170) / rows),
+    const cell = Math.max(6, Math.min(16, Math.floor((window.innerHeight / z - (kind === "flower" ? 250 : 170)) / rows),
       Math.floor((window.innerWidth / z - 160) / ART_W)));
     grid.style.width = ART_W * cell + "px";
     grid.style.height = rows * cell + "px";
@@ -1619,11 +1886,11 @@
       cfg[k] = { on: r.on, draw: r.draw, only: new Set(r.only || keys), keys };
     }
     // house size: same limits as cleanHouse() in src/index.ts
-    const house = { stories: MAX_STORIES, width: W };
-    const HOUSE_STEPS = { stories: [2, 12, 1], width: [200, 480, 20] };
+    const house = { stories: MAX_STORIES, width: W, greenhouse: greenhouseFloor() };
+    const HOUSE_STEPS = { stories: [2, 12, 1], width: [200, 480, 20], get greenhouse() { return [0, house.stories, 1]; } };
     editor.innerHTML = `
       <div class="own-house">
-        ${[["stories", "楼层"], ["width", "宽度"]].map(([key, label]) => `
+        ${[["stories", "楼层"], ["width", "宽度"], ["greenhouse", "温室"]].map(([key, label]) => `
           <span class="step" data-h="${key}">${label}
             <button class="tog" data-d="-1" aria-label="${label}减少">−</button>
             <output></output>
@@ -1658,17 +1925,18 @@
       for (const el of editor.querySelectorAll(".own-house .step")) {
         const key = el.dataset.h;
         const [min, max] = HOUSE_STEPS[key];
-        el.querySelector("output").textContent = key === "stories" ? `${house[key]}层` : house[key];
+        el.querySelector("output").textContent = key === "width" ? house[key] : key === "greenhouse" && !house[key] ? "无" : `${house[key]}层`;
         el.querySelector("[data-d='-1']").disabled = house[key] <= min;
         el.querySelector("[data-d='1']").disabled = house[key] >= max;
       }
     };
     for (const el of editor.querySelectorAll(".own-house .step")) {
       const key = el.dataset.h;
-      const [min, max, step] = HOUSE_STEPS[key];
       for (const b of el.querySelectorAll("button")) {
         b.onclick = () => {
+          const [min, max, step] = HOUSE_STEPS[key];
           house[key] = Math.min(max, Math.max(min, house[key] + Number(b.dataset.d) * step));
+          house.greenhouse = Math.min(house.greenhouse, house.stories);
           sync();
         };
       }
@@ -2091,6 +2359,7 @@
 
   // ---------- server sync ----------
   function send(o) {
+    if (o.type === "plant" || o.type === "relocate") o.timezoneOffset = new Date().getTimezoneOffset();
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
   }
 
@@ -2128,6 +2397,12 @@
       burst(spot.x, spot.y - 8, ["#4b8b3b", dominant(p.art)], 14);
       icon("sprout", spot.x, spot.y - 20);
       if (mine) tone([392, 523, 659]);
+      const card = mine && (p.kind || "flower") === "flower" && templates.find((t) => t.kind === "flower" && t.art === p.art);
+      if (card) {
+        const got = store.get("fs_cards", {});
+        got[card.key] = (got[card.key] || 0) + 1;
+        store.set("fs_cards", got);
+      }
     } else if (ev.kind === "water" && spot) {
       if (actor) { actor.pose = "water"; actor.poseUntil = now + 1500; }
       rain(spot.x, spot.y - 26);
@@ -2148,7 +2423,7 @@
         const cur = shop.plants.find((q) => q.id === ev.id);
         if (cur && actor) {
           actor.carryUntil = Infinity;
-          startPlacing({ kind: "move", itemKind: "flower", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status, carry: true });
+          startPlacing({ kind: "move", itemKind: "flower", season: cur.season || "", id: cur.id, art: cur.art, pot: cur.pot, status: cur.status, carry: true });
         }
         tone([523, 659, 784, 1046], 0.07);
         sill.unshift({ art: ev.plant.art, pot: ev.plant.pot, plantedBy: ev.plant.plantedBy, note: ev.plant.note });
@@ -2227,6 +2502,7 @@
         const a = myAvatar();
         const at = lastTry || (a ? { x: a.x, y: GY - 26 } : { x: 160, y: 100 });
         icon("no", at.x, at.y);
+        if (m.code === "season") sayMine(greenhouseHint());
         lastTry = null;
         if (a && !mode) a.carry = null;
         tone([220, 165], 0.08);

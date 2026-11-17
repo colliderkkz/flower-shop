@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ART_LEN, FIXTURES, KINDS, TEMPLATES, isFixture, templateArt, type Kind } from "./templates";
+import { ART_LEN, FIXTURES, KINDS, TEMPLATES, isFixture, isSeason, seasonAt, templateArt, type Kind } from "./templates";
 
 export interface Env {
   FLOWER_SHOP: DurableObjectNamespace<FlowerShopDO>;
@@ -26,6 +26,7 @@ interface Plant {
   id: number;
   kind: Kind;
   deco: string; // a built-in piece (FIXTURES key), drawn by the client instead of `art`
+  season: string; // a flower's season ("" for older hand-drawn ones, which grow anywhere)
   x: number;
   y: number;
   art: string;
@@ -83,6 +84,7 @@ const MAX_PLANTS = 100;
 interface House {
   stories: number;
   width: number;
+  greenhouse: number; // the floor (1 = 1F) where flowers grow out of season; 0 = no greenhouse
 }
 const HOUSE = { stories: 8, width: 320, minStories: 2, maxStories: 12, minWidth: 200, maxWidth: 480 };
 
@@ -195,10 +197,20 @@ function cleanHouse(input: unknown): House {
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n / step) * step)) : def;
   };
-  return {
+  const out: House = {
     stories: pick(h.stories, HOUSE.minStories, HOUSE.maxStories, HOUSE.stories, 1),
     width: pick(h.width, HOUSE.minWidth, HOUSE.maxWidth, HOUSE.width, 10),
+    greenhouse: 0,
   };
+  // the top floor unless the owner picked another (or none); never above the roof
+  out.greenhouse = pick(h.greenhouse, 0, out.stories, out.stories, 1);
+  return out;
+}
+
+// out-of-season flowers only grow in the greenhouse
+function seasonOk(season: string, y: number, house: House, currentSeason: string): boolean {
+  // Floors are 1-based here, matching the owner's greenhouse selector.
+  return !season || season === currentSeason || Math.floor((FLOOR_Y - y) / STORY_H) + 1 === house.greenhouse;
 }
 
 function cleanConfig(input: unknown): ShopConfig {
@@ -286,7 +298,7 @@ export class FlowerShopDO extends DurableObject<Env> {
       );
     `);
     // planter's X profile, empty for guests
-    for (const col of ["x_handle", "x_avatar", "claimed_by", "deco"]) {
+    for (const col of ["x_handle", "x_avatar", "claimed_by", "deco", "season"]) {
       try {
         this.ctx.storage.sql.exec(`ALTER TABLE plants ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
       } catch {
@@ -356,6 +368,15 @@ export class FlowerShopDO extends DurableObject<Env> {
       for (let k = 2; k < HOUSE.maxStories; k++) put("window", 74, FLOOR_Y - k * STORY_H - 36);
       this.sql("INSERT OR REPLACE INTO meta (key, val) VALUES ('fixtures', 1)");
     }
+
+    // flowers planted before seasons existed: presets get their season, hand-drawn ones grow anywhere
+    const seasons = this.sql<{ val: number }>("SELECT val FROM meta WHERE key = 'seasons'").toArray()[0];
+    if (!seasons) {
+      for (const t of TEMPLATES) {
+        if (t.kind === "flower" && t.season) this.sql("UPDATE plants SET season = ? WHERE kind = 'flower' AND art = ? AND season = ''", t.season, t.art);
+      }
+      this.sql("INSERT OR REPLACE INTO meta (key, val) VALUES ('seasons', 1)");
+    }
   }
 
   // ---------- state ----------
@@ -367,6 +388,7 @@ export class FlowerShopDO extends DurableObject<Env> {
         id: r.id as number,
         kind: ((r.kind as string) || "flower") as Kind,
         deco: (r.deco as string) || "",
+        season: (r.season as string) || "",
         x: r.x as number,
         y: r.y as number,
         art: r.art as string,
@@ -468,6 +490,10 @@ export class FlowerShopDO extends DurableObject<Env> {
 
   private async handleAction(ws: WebSocket, peer: Peer, data: Record<string, unknown>) {
     const now = Date.now();
+    // Use server time in the visitor's timezone; never trust a client-supplied date.
+    const offset = data.timezoneOffset;
+    const timezoneOffset = typeof offset === "number" && Number.isInteger(offset) && offset >= -840 && offset <= 720 ? offset : 0;
+    const currentSeason = seasonAt(now, timezoneOffset);
     if (now - peer.lastActAt < 600) return this.fail(ws, "slow");
     peer.lastActAt = now;
     this.advanceGrowth();
@@ -499,6 +525,11 @@ export class FlowerShopDO extends DurableObject<Env> {
       }
       const spot = this.resolveSpot(data.x, data.y, { kind, deco });
       if (!spot) return this.fail(ws, "spot");
+      // a preset's season is its own; a hand-drawn flower takes the season its planter tagged it with
+      const preset = kind === "flower" ? TEMPLATES.find((t) => t.kind === "flower" && t.art === art) : undefined;
+      if (kind === "flower" && !preset && !isSeason(data.season)) return this.fail(ws, "season-tag");
+      const season = kind !== "flower" ? "" : preset?.season ?? String(data.season);
+      if (!seasonOk(season, spot.y, this.readConfig().house, currentSeason)) return this.fail(ws, "season");
       const pot = kind === "flower" && Number.isInteger(Number(data.pot)) ? Math.min(3, Math.max(0, Number(data.pot))) : 0;
       const note = cleanText(data.note, "", 24);
 
@@ -514,9 +545,9 @@ export class FlowerShopDO extends DurableObject<Env> {
       }
 
       const newId = this.sql<{ id: number }>(
-        `INSERT INTO plants (kind, deco, x, y, art, pot, status, planted_by, note, owner, planted_at, stage_at, water, x_handle, x_avatar)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
-        kind, deco, spot.x, spot.y, art, pot, kind === "flower" ? "seed" : "bloom", peer.name, note, peer.owner, now, now,
+        `INSERT INTO plants (kind, deco, season, x, y, art, pot, status, planted_by, note, owner, planted_at, stage_at, water, x_handle, x_avatar)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
+        kind, deco, season, spot.x, spot.y, art, pot, kind === "flower" ? "seed" : "bloom", peer.name, note, peer.owner, now, now,
         peer.handle ?? "", peer.avatar ?? ""
       ).one().id;
       if (kind === "flower") this.sql("UPDATE meta SET val = val + 1 WHERE key = 'total_seeds'");
@@ -551,6 +582,7 @@ export class FlowerShopDO extends DurableObject<Env> {
       if (!mine && !(peer.isOwner && plant.kind === "furniture")) return this.fail(ws, "owner");
       const spot = this.resolveSpot(data.x, data.y, plant);
       if (!spot) return this.fail(ws, "spot");
+      if (plant.kind === "flower" && !seasonOk(plant.season, spot.y, this.readConfig().house, currentSeason)) return this.fail(ws, "season");
       this.sql("UPDATE plants SET x = ?, y = ? WHERE id = ?", spot.x, spot.y, plant.id);
       event = { kind: "relocate", actor: peer.sid, id: plant.id };
     } else if (data.type === "remove") {

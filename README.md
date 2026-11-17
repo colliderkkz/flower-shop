@@ -3,7 +3,7 @@
 A tiny shared pixel-art flower shop. Everyone who opens the page walks around the same multi-storey building in real time. Visitors can:
 
 - plant a seed (or draw their own flower), water other people's pots, and claim a flower once it blooms
-- carry a claimed flower and set it down anywhere in the building
+- carry a claimed flower and set it down in a room where its season allows it
 - float jellyfish in the air and put furniture on the floors, from presets or drawn by hand
 - rename themselves, change outfits, or draw their own character pixel by pixel
 - leave emotes, poke each other, and click the sky to release butterflies
@@ -25,13 +25,28 @@ The whole shop is a single Durable Object, named by the `SHOP_ID` variable. Chan
 What lives where:
 
 - **Server (Durable Object SQLite):** pots, the activity ledger, and the characters of signed-in X users.
-- **Browser (`localStorage`):** a guest's id, name, look, drawn character, last position, claimed-flower shelf, and night-mode preference.
+- **Browser (`localStorage`):** a guest's id, name, look, drawn character, last position, claimed-flower shelf, flower-card collection, saved custom flower and its season tag, and night-mode preference.
+
+## Seasonal flower cards and the greenhouse
+
+The flower picker has four collectible card sets: spring (March–May), summer (June–August), autumn (September–November), and winter (December–February). The current set opens first. Each flower card has a number, flower meaning, and one of three frame finishes; these are visual finishes, not random drops. Planting a preset records it in this browser's collection. Collection progress is local to that browser.
+
+The 13 flower cards include autumn chrysanthemums and osmanthus, and winter camellias, narcissus and plum blossoms. Preset season tags are fixed. For a custom drawing, choose a 花期 (flowering season); its tag is saved with the drawing and the planted flower.
+
+In-season flowers can be planted in any room. Out-of-season flowers can only be planted or moved inside the greenhouse. The top floor is a greenhouse by default; the owner can choose a different floor or turn it off using 温室 in the owner panel. The greenhouse has pale green glass walls and a planting bed. Existing flowers stay where they are when seasons change or the greenhouse moves; these rules apply to new planting and relocation. Older custom drawings without tags are preserved and can still be moved freely.
+
+The calendar uses the browser's local month, with the same Northern Hemisphere season names for every visitor. Plant and relocate messages include timezoneOffset (JavaScript getTimezoneOffset, minutes west of UTC); the server uses its own clock with that offset, defaults to UTC for old clients, derives preset tags from their art, and requires a valid season tag for custom flowers. Guests and owners follow the same seasonal placement rules.
+
+## Windows and local time
+
+The window view follows the browser's local clock: daylight, dawn and sunset colours, the sun moving across the sky, and stars and the current moon phase at night. Seasonal scenery includes spring petals, summer fireflies at night, autumn leaves and winter snow. These are illustrated seasonal effects, not a live weather feed. Sunrise and sunset use an approximate seasonal daylight curve for 35°N; no location permission is needed. Toggling indoor night mode does not change the window's clock.
 
 ## Owner settings: house size and what visitors can add
 
 Set `OWNER_X` to one or more X handles, separated by commas, without the `@`. When one of those accounts signs in with X, a key button appears next to the other buttons. It opens a panel where the owner sets:
 
 - the size of the house: 2 to 12 floors (楼层), and 200 to 480 scene pixels wide (宽度) in steps of 20. The default is 8 floors, 320 wide.
+- which floor is the greenhouse (温室), or 无 to disable it.
 - for flowers, jellyfish and furniture:
   - whether visitors can add that kind at all
   - which presets are allowed (click a preset to toggle it)
@@ -63,6 +78,8 @@ npm run dev
 ```
 
 Open http://localhost:8787. Two browser windows show each other live.
+
+With Node 22.18+ (or Node 24+), run `npm test` for calendar, window drawing and WebSocket planting tests. The integration test bundles the worker and creates a disposable SQLite shop with fake owner credentials; it never changes the live shop or the local preview's saved data.
 
 ## Deploy
 
