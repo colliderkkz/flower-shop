@@ -1,0 +1,328 @@
+/* 花铺 — the shop's own pieces restyled with the pixel UI kit (prototype). */
+
+html, body { background: var(--page); }
+/* a faint 4px dot grid: the page reads as a game screen, the shop stays the brightest thing on it */
+body {
+  background-image: radial-gradient(rgba(38, 34, 30, 0.07) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+html.night body { background-image: radial-gradient(rgba(236, 230, 216, 0.06) 1px, transparent 1px); }
+:root { --hud-h: 56px; }
+#shell::before { background: var(--ink); height: calc(2 * var(--shell-w) / var(--scene-w)); }
+/* leave room for the HUD above the roof */
+:root { --shell-w: min(100vw, calc((100dvh - 24px - var(--hud-h)) * var(--scene-w) / var(--scene-h))); }
+
+/* ---------- HUD: the shop's name plate and a few live numbers ---------- */
+.hud {
+  position: fixed;
+  z-index: 6;
+  left: 12px;
+  top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: none;
+}
+.hud > * { pointer-events: auto; }
+.hud-plate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px 0 6px;
+  margin: 2px;
+}
+.hud-logo {
+  width: 24px; height: 24px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Crect x='1' y='1' width='10' height='2' fill='%23e60012'/%3E%3Crect x='0' y='3' width='12' height='1' fill='%23a82035'/%3E%3Crect x='2' y='4' width='8' height='7' fill='%23fbf7f0'/%3E%3Crect x='1' y='4' width='1' height='8' fill='%2326221e'/%3E%3Crect x='10' y='4' width='1' height='8' fill='%2326221e'/%3E%3Crect x='1' y='11' width='10' height='1' fill='%2326221e'/%3E%3Crect x='3' y='6' width='2' height='3' fill='%2326305a'/%3E%3Crect x='7' y='7' width='2' height='4' fill='%238a5a34'/%3E%3Crect x='4' y='5' width='1' height='1' fill='%23ff9fb6'/%3E%3C/svg%3E") center / 24px 24px no-repeat;
+  image-rendering: pixelated;
+}
+.hud-name { display: flex; flex-direction: column; gap: 2px; font-family: var(--font-px); }
+.hud-name b { font-weight: normal; font-size: 12px; line-height: 12px; letter-spacing: 2px; }
+.hud-name small { font-size: 12px; line-height: 12px; transform: scale(0.75); transform-origin: left; color: var(--muted); letter-spacing: 1px; white-space: nowrap; }
+.hud-stats { display: flex; align-items: center; gap: 10px; }
+.hud-stats .chip.ghost { color: var(--ink-2); }
+
+/* ---------- toolbar ---------- */
+#dock.toolbar {
+  position: fixed;
+  z-index: 7;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--paper);
+}
+.tb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--ink);
+}
+.tb > i { display: block; line-height: 0; }
+.tb:hover { background: var(--paper-2); box-shadow: inset 0 calc(-1 * var(--u)) 0 0 var(--paper-3); }
+.tb:hover > i { transform: translateY(-1px); }
+.tb:active, .tb.on, .tb[aria-expanded="true"] {
+  background: var(--sun-hi);
+  box-shadow: inset var(--u) var(--u) 0 0 var(--sun), inset calc(-1 * var(--u)) calc(-1 * var(--u)) 0 0 var(--hi);
+}
+html.night .tb:active, html.night .tb.on, html.night .tb[aria-expanded="true"] { background: #3d2f10; box-shadow: inset var(--u) var(--u) 0 0 var(--sun-lo); }
+.tb:active > i, .tb.on > i, .tb[aria-expanded="true"] > i { transform: translateY(1px); }
+.tb:focus { outline: none; }
+.tb:focus-visible { outline: var(--u) solid var(--sun-lo); outline-offset: 0; }
+.tb[hidden] { display: none; }
+.tb-sep { width: 2px; height: 20px; background: var(--paper-3); box-shadow: 2px 0 0 var(--hi); margin: 0 4px; }
+.only-night { display: none !important; }
+html.night .only-night { display: block !important; }
+html.night .only-day { display: none !important; }
+/* a red roof-tile badge: the one place the brand red shows up in the UI */
+.tb .dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 14px;
+  height: 12px;
+  padding: 0 3px;
+  background: var(--red);
+  color: #fff;
+  font: 12px/12px var(--font-px);
+  transform: scale(0.84);
+  box-shadow: 0 0 0 var(--u) var(--paper);
+}
+.tb .dot:empty { min-width: 8px; width: 8px; height: 8px; padding: 0; top: 4px; right: 5px; }
+/* pixel tooltip under each tool */
+.tb[data-tip]:hover::after, .tb[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 6px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 12px/12px var(--font-px);
+  white-space: nowrap;
+  box-shadow: 0 0 0 var(--u) var(--paper);
+  pointer-events: none;
+}
+.tb .av { width: 24px; height: 24px; border: 0; image-rendering: pixelated; }
+
+#sill { top: 66px; right: 16px; }
+
+/* ---------- panels made by app.js ---------- */
+.panel {
+  background: var(--paper);
+  border: 0;
+  padding: 12px;
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink),
+    0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink),
+    var(--u) 0 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--hi),
+    inset calc(-1 * var(--u)) calc(-1 * var(--u)) 0 0 var(--paper-3);
+  filter: drop-shadow(4px 4px 0 var(--shadow));
+}
+.panel.open { animation: win-in 120ms steps(3); }
+.panel > .pw-title { margin: -12px -12px 12px; }
+
+#pop { width: 280px; padding: 0 0 2px; }
+#pop > .pw-title { margin: 0; }
+.pop-body { padding: 12px; }
+.pop-head { display: flex; gap: 12px; align-items: stretch; }
+.pop-well {
+  flex: 0 0 auto;
+  width: 64px;
+  display: flex; align-items: flex-end; justify-content: center;
+  padding: 6px 0 4px;
+  background: #e3efd8;
+  box-shadow:
+    0 0 0 var(--u) var(--frame, var(--ink)),
+    inset var(--u) var(--u) 0 0 rgba(255, 255, 255, 0.7);
+}
+.pop-well.r2 { --frame: #2b5f8a; background: #d9e7f5; }
+.pop-well.r3 { --frame: #a8741a; background: #ffe4bc; }
+html.night .pop-well { background: #26324a; }
+.pop-art { width: 44px; height: 88px; image-rendering: pixelated; }
+.pop-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pop-meter { display: flex; align-items: center; gap: 8px; }
+.pop-stage { color: var(--ink-2); }
+.pop-facts { display: grid; grid-template-columns: 12px 1fr; gap: 6px 8px; align-items: center; margin: 0; }
+.pop-facts dt { line-height: 0; }
+.pop-facts dd { margin: 0; color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop-facts .who { display: inline-flex; gap: 6px; align-items: center; color: var(--ink); text-decoration: none; }
+.pop-facts .avatar { --av-pad: 1px; }
+.pop-note {
+  position: relative;
+  margin-top: 12px;
+  padding: 8px 10px 8px 12px;
+  background: var(--sun-hi);
+  color: #4a3206;
+  box-shadow: inset var(--u) 0 0 0 var(--sun-lo);
+  font-family: var(--font-read);
+  font-size: 13px;
+  line-height: 20px;
+}
+html.night .pop-note { background: #3d2f10; color: #ffe7a3; }
+.pop-acts { display: flex; gap: 6px; margin-top: 14px; }
+
+/* editor & owner panel */
+#editor { padding: 12px; }
+#editor .row { margin-top: 14px; gap: 8px; }
+
+/* emote palette */
+#emotes { padding: 12px; width: 236px; }
+#emotes.open { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#emotes > .pw-title { grid-column: 1 / -1; margin: -12px -12px 6px; }
+#emotes .rename { margin-bottom: 4px; gap: 8px; align-items: center; }
+#emotes .rename .inp { height: 28px; }
+#emotes button[data-e] {
+  height: 26px;
+  border: 0;
+  background: var(--paper-2);
+  box-shadow: inset 0 calc(-1 * var(--u)) 0 0 var(--paper-3);
+  color: var(--ink);
+  font-family: var(--font-px);
+  cursor: pointer;
+}
+#emotes button[data-e]:hover { background: var(--sun-hi); box-shadow: inset 0 calc(-1 * var(--u)) 0 0 var(--sun); }
+#emotes button[data-e]:active { transform: translateY(2px); box-shadow: none; }
+#emotes button[data-e="look"], #emotes button[data-e="draw"] { background: var(--blue-pale); color: var(--blue-lo); box-shadow: inset 0 calc(-1 * var(--u)) 0 0 #a9c4e2; }
+html.night #emotes button[data-e="look"], html.night #emotes button[data-e="draw"] { color: #dce9f6; }
+
+/* the old controls, re-cut as keycaps so app.js keeps working unchanged */
+.cta {
+  --face: var(--sage); --face-hi: var(--sage-hi); --face-lo: var(--sage-lo);
+  height: 28px;
+  border: 0;
+  margin: var(--u) var(--u) calc(var(--u) * 3);
+  background: var(--face);
+  color: #1f3d1b;
+  font-family: var(--font-px);
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink),
+    0 calc(var(--u) * 3) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink),
+    var(--u) 0 0 0 var(--ink),
+    calc(-1 * var(--u)) var(--u) 0 0 var(--ink),
+    var(--u) var(--u) 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--face-hi),
+    inset calc(-1 * var(--u)) calc(-1 * var(--u)) 0 0 var(--face-lo);
+}
+.cta:hover { background: var(--face); filter: brightness(1.04); }
+.cta:active {
+  transform: translateY(calc(var(--u) * 2));
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink), 0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink), var(--u) 0 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--face-lo);
+}
+.cta.light { --face: var(--paper); --face-hi: var(--hi); --face-lo: var(--paper-3); color: var(--ink); }
+.cta.light:hover { background: var(--face); }
+html.night .cta { color: #eaf7df; }
+html.night .cta.light { color: var(--ink); }
+
+.tog {
+  height: 24px;
+  border: 0;
+  margin: 2px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-px);
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink), 0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink), var(--u) 0 0 0 var(--ink),
+    inset 0 calc(-1 * var(--u)) 0 0 var(--paper-3);
+}
+.tog.on {
+  background: var(--sun);
+  color: #4a3206;
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink), 0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink), var(--u) 0 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--sun-lo);
+}
+
+.inp {
+  border: 0;
+  background: var(--hi);
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink), 0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink), var(--u) 0 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--paper-3);
+  margin: 2px;
+  width: calc(100% - 4px);
+}
+.inp:focus { background: var(--hi); box-shadow: 0 0 0 var(--u) var(--blue), inset var(--u) var(--u) 0 0 var(--blue-pale); }
+html.night .inp, html.night .inp:focus { background: var(--paper-2); }
+
+/* speech bubbles and name tags in the scene: a pixel tail under each bubble */
+.bubble {
+  border: 0;
+  background: var(--paper);
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink), 0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink), var(--u) 0 0 0 var(--ink);
+  padding: 2px 6px;
+  margin-top: -6px;
+}
+.bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  background: var(--paper);
+  box-shadow: -2px 0 0 0 var(--ink), 2px 0 0 0 var(--ink), 0 2px 0 0 var(--ink);
+}
+.tag {
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 1px 6px;
+  box-shadow: none;
+}
+
+#action-notice {
+  border: 0;
+  padding: 8px 12px;
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink), 0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink), var(--u) 0 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--hi);
+  filter: drop-shadow(4px 4px 0 var(--shadow));
+}
+
+/* avatars: a 16 x 16 sprite in a framed tile */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  background: var(--av-bg, var(--paper-2));
+  box-shadow: 0 0 0 var(--u) var(--ink);
+  margin: var(--u);
+  line-height: 0;
+}
+.avatar .px { display: block; }
+
+/* ---------- narrow screens ---------- */
+@media (max-width: 720px) {
+  :root { --hud-h: 52px; }
+  .hud { left: 8px; top: 8px; }
+  .hud-stats { display: none; }
+  .hud-plate { height: 32px; padding: 0 8px 0 4px; }
+  .hud-name small { display: none; }
+  #dock.toolbar { top: 8px; right: 8px; padding: 2px; }
+  .tb { width: 40px; height: 36px; }
+  .tb[data-tip]:hover::after { display: none; }
+  #sill { top: 60px; right: 10px; }
+}

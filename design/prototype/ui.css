@@ -1,0 +1,401 @@
+/* =====================================================================
+   花铺 Pixel UI — design system (prototype)
+   One unit = 2 CSS px. Borders, bevels and offsets are whole units, so
+   every edge lands on the same pixel grid as the 12px Fusion Pixel font.
+   ===================================================================== */
+
+:root {
+  /* ink & paper */
+  --ink: #26221e;
+  --ink-2: #4d443b;
+  --muted: #8c857b;
+  --page: #f7f2e7;
+  --paper: #fffaf0;      /* panels */
+  --paper-2: #f4ecdb;    /* wells, inputs at rest */
+  --paper-3: #e3d6bb;    /* bevel shade */
+  --hi: #ffffff;         /* bevel light */
+
+  /* sage — growing things, primary actions */
+  --sage: #a8d58c;
+  --sage-hi: #d6f0c2;
+  --sage-lo: #6fa65a;
+  --sage-ink: #2f5e2a;
+
+  /* retro blue — title bars, information */
+  --blue: #3f78b5;
+  --blue-hi: #79a9dc;
+  --blue-lo: #24507f;
+  --blue-pale: #dce9f6;
+
+  /* warm yellow — highlights, rewards, focus */
+  --sun: #ffd166;
+  --sun-hi: #fff0b8;
+  --sun-lo: #e0a020;
+
+  /* the shop's red roof — brand marks and notification dots only */
+  --red: #e60012;
+  --rose: #e5484d;
+  --rose-pale: #ffe1df;
+
+  --u: 2px;              /* one pixel-art unit */
+  --shadow: rgba(38, 34, 30, 0.22);
+
+  --font-px: "FusionPixel", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-read: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+}
+
+html.night {
+  --ink: #ece6d8;
+  --ink-2: #c9c2b2;
+  --muted: #8f93a8;
+  --page: #12152a;
+  --paper: #22274a;
+  --paper-2: #1a1e3a;
+  --paper-3: #12152a;
+  --hi: #3a4170;
+  --sage: #4f7f45; --sage-hi: #6fa65a; --sage-lo: #2f5e2a; --sage-ink: #d6f0c2;
+  --blue: #2c4f80; --blue-hi: #4a74a8; --blue-lo: #172d4d; --blue-pale: #26305a;
+  --sun: #c8962a; --sun-hi: #e8b84a; --sun-lo: #8a6418;
+  --rose-pale: #4a2433;
+  --shadow: rgba(0, 0, 0, 0.45);
+}
+
+/* ---------------------------------------------------------------
+   Frames. The 4 offset shadows draw a 1-unit outline that leaves
+   the corner pixel empty: the notched corner of pixel-art windows.
+   --------------------------------------------------------------- */
+.px-frame {
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink),
+    0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink),
+    var(--u) 0 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--hi),
+    inset calc(-1 * var(--u)) calc(-1 * var(--u)) 0 0 var(--paper-3);
+}
+
+/* level 1: a window — frame + bevel + hard drop shadow */
+.pw {
+  position: relative;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink),
+    0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink),
+    var(--u) 0 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--hi),
+    inset calc(-1 * var(--u)) calc(-1 * var(--u)) 0 0 var(--paper-3);
+  filter: drop-shadow(4px 4px 0 var(--shadow));
+}
+
+/* title bar: blue with a lit top edge and a dark bottom edge */
+.pw-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 6px 0 6px;
+  background: var(--blue);
+  color: #fff;
+  box-shadow: inset 0 var(--u) 0 0 var(--blue-hi), inset 0 calc(-1 * var(--u)) 0 0 var(--blue-lo);
+  font-family: var(--font-px);
+  font-size: 12px;
+  line-height: 12px;
+  text-shadow: 1px 1px 0 var(--blue-lo);
+  letter-spacing: 1px;
+  user-select: none;
+}
+.pw-title .pw-badge {
+  display: grid; place-items: center;
+  width: 24px; height: 24px; flex: 0 0 auto;
+  background: #fffaf0;
+  box-shadow: 0 0 0 var(--u) var(--blue-lo);
+}
+.pw-title .pw-name { white-space: nowrap; }
+.pw-title .pw-sub { color: var(--blue-pale); opacity: 0.9; white-space: nowrap; }
+/* a little stitched seam between the title and the buttons */
+.pw-title .pw-seam {
+  flex: 1; height: 6px; min-width: 8px;
+  background:
+    linear-gradient(var(--blue-hi), var(--blue-hi)) 0 0 / 100% 2px no-repeat,
+    linear-gradient(var(--blue-hi), var(--blue-hi)) 0 4px / 100% 2px no-repeat;
+  opacity: 0.55;
+}
+html.night .pw-title { color: #f4f0e6; }
+html.night .pw-title .pw-sub { color: #9db8dc; }
+/* pixel icons: ink outlines turn to chalk at night, except on light tiles */
+html.night { --px-ink: #ece6d8; }
+html.night .avatar, html.night .pw-badge, html.night .fcard, html.night .pop-well, html.night .pb.sun, html.night .chip.sun { --px-ink: #26221e; }
+
+.pw-body { padding: 12px; }
+
+/* level 2: a sunken well inside a window */
+.pwell {
+  background: var(--paper-2);
+  box-shadow:
+    inset var(--u) var(--u) 0 0 var(--paper-3),
+    inset calc(-1 * var(--u)) calc(-1 * var(--u)) 0 0 var(--hi);
+}
+
+/* ---------------------------------------------------------------
+   Buttons — a keycap: face, lit top-left, shaded bottom-right,
+   and a 2-unit ink ledge underneath that disappears when pressed.
+   --------------------------------------------------------------- */
+.pb {
+  --face: var(--paper);
+  --face-hi: var(--hi);
+  --face-lo: var(--paper-3);
+  --txt: var(--ink);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 12px;
+  margin: var(--u) var(--u) calc(var(--u) * 3);
+  border: 0;
+  background: var(--face);
+  color: var(--txt);
+  font-family: var(--font-px);
+  font-size: 12px;
+  line-height: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink),
+    0 calc(var(--u) * 3) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink),
+    var(--u) 0 0 0 var(--ink),
+    calc(-1 * var(--u)) var(--u) 0 0 var(--ink),
+    var(--u) var(--u) 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--face-hi),
+    inset calc(-1 * var(--u)) calc(-1 * var(--u)) 0 0 var(--face-lo);
+  transition: transform 60ms steps(1), filter 60ms steps(1);
+  -webkit-tap-highlight-color: transparent;
+}
+.pb .px { display: block; flex: 0 0 auto; }
+.pb:hover { filter: brightness(1.04); }
+.pb:hover .px { transform: translateY(-1px); }
+.pb:active, .pb.is-pressed, .pb[aria-pressed="true"].latch {
+  transform: translateY(calc(var(--u) * 2));
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink),
+    0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink),
+    var(--u) 0 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--face-lo),
+    inset calc(-1 * var(--u)) calc(-1 * var(--u)) 0 0 var(--face-hi);
+}
+.pb:active .px, .pb.is-pressed .px { transform: none; }
+.pb:focus { outline: none; }
+.pb:focus-visible, .pb.is-focus {
+  outline: var(--u) solid var(--sun-lo);
+  outline-offset: 5px;
+}
+.pb:disabled, .pb.is-disabled {
+  cursor: not-allowed;
+  filter: none;
+  --txt: var(--muted);
+  --face-hi: var(--paper-2);
+  --face-lo: var(--paper-2);
+  background:
+    repeating-conic-gradient(var(--paper-3) 0 25%, var(--paper-2) 0 50%) 0 0 / 4px 4px;
+  transform: translateY(calc(var(--u) * 2));
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--muted),
+    0 var(--u) 0 0 var(--muted),
+    calc(-1 * var(--u)) 0 0 0 var(--muted),
+    var(--u) 0 0 0 var(--muted);
+}
+.pb:disabled .px, .pb.is-disabled .px { opacity: 0.45; filter: grayscale(1); transform: none; }
+
+/* loading: the label steps aside for three marching seeds */
+.pb.is-loading { color: transparent; pointer-events: none; }
+.pb.is-loading .px { visibility: hidden; }
+.pb.is-loading::after {
+  content: "";
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 4px; height: 4px;
+  margin: -2px 0 0 -10px;
+  background: var(--txt);
+  box-shadow: 8px 0 0 0 var(--txt), 16px 0 0 0 var(--txt);
+  animation: seeds 0.9s steps(1) infinite;
+}
+@keyframes seeds {
+  0% { box-shadow: 8px 0 0 0 transparent, 16px 0 0 0 transparent; }
+  33% { box-shadow: 8px 0 0 0 var(--txt), 16px 0 0 0 transparent; }
+  66% { box-shadow: 8px 0 0 0 var(--txt), 16px 0 0 0 var(--txt); }
+}
+
+.pb.sage { --face: var(--sage); --face-hi: var(--sage-hi); --face-lo: var(--sage-lo); --txt: #1f3d1b; }
+.pb.sun { --face: var(--sun); --face-hi: var(--sun-hi); --face-lo: var(--sun-lo); --txt: #4a3206; }
+.pb.blue { --face: var(--blue-pale); --face-hi: var(--hi); --face-lo: #a9c4e2; --txt: var(--blue-lo); }
+.pb.rose { --face: var(--rose-pale); --face-hi: var(--hi); --face-lo: #f0aaa6; --txt: #8a1c2c; }
+html.night .pb.sage { --txt: #eaf7df; }
+html.night .pb.sun { --txt: #2a1c04; }
+html.night .pb.blue { --face-lo: var(--blue-lo); --txt: #dce9f6; }
+html.night .pb.rose { --face-lo: #2c1520; --txt: #ffc9cc; }
+
+.pb.sq { width: 32px; height: 32px; padding: 0; }
+.pb.sm { height: 24px; min-width: 24px; padding: 0 8px; }
+.pb.sm.sq { width: 24px; height: 24px; padding: 0; }
+.pb.wide { flex: 1; }
+
+/* ghost: flat until you touch it (feed actions, tiny close buttons) */
+.pg {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 8px; border: 0;
+  background: transparent; color: var(--ink-2);
+  font-family: var(--font-px); font-size: 12px; line-height: 12px;
+  cursor: pointer; position: relative;
+}
+.pg:hover { background: var(--paper-2); color: var(--ink); box-shadow: inset 0 calc(-1 * var(--u)) 0 0 var(--paper-3); }
+.pg:active { background: var(--paper-3); box-shadow: inset 0 var(--u) 0 0 rgba(38, 34, 30, 0.12); }
+.pg:focus { outline: none; }
+.pg:focus-visible { outline: var(--u) solid var(--sun-lo); outline-offset: 1px; }
+.pg .px { display: block; }
+.pg[disabled] { opacity: 0.5; cursor: default; }
+
+/* ---------------------------------------------------------------
+   Inputs
+   --------------------------------------------------------------- */
+.pin {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 8px 10px;
+  background: var(--hi);
+  color: var(--ink);
+  font-family: var(--font-read);
+  font-size: 14px;
+  line-height: 22px;
+  outline: none;
+  resize: none;
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--ink),
+    0 var(--u) 0 0 var(--ink),
+    calc(-1 * var(--u)) 0 0 0 var(--ink),
+    var(--u) 0 0 0 var(--ink),
+    inset var(--u) var(--u) 0 0 var(--paper-3);
+  user-select: text;
+}
+html.night .pin { background: var(--paper-2); }
+.pin::placeholder { color: var(--muted); }
+.pin:focus {
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--blue),
+    0 var(--u) 0 0 var(--blue),
+    calc(-1 * var(--u)) 0 0 0 var(--blue),
+    var(--u) 0 0 0 var(--blue),
+    inset var(--u) var(--u) 0 0 var(--blue-pale);
+}
+.pin.is-error {
+  box-shadow:
+    0 calc(-1 * var(--u)) 0 0 var(--rose),
+    0 var(--u) 0 0 var(--rose),
+    calc(-1 * var(--u)) 0 0 0 var(--rose),
+    var(--u) 0 0 0 var(--rose),
+    inset var(--u) var(--u) 0 0 var(--rose-pale);
+}
+
+/* ---------------------------------------------------------------
+   Tabs, chips, meters, tooltips, toasts
+   --------------------------------------------------------------- */
+.ptabs { display: flex; gap: 2px; }
+.ptab {
+  height: 26px; padding: 0 10px; border: 0; cursor: pointer;
+  background: transparent; color: var(--muted);
+  font-family: var(--font-px); font-size: 12px; line-height: 12px;
+  position: relative;
+}
+.ptab:hover { color: var(--ink); }
+.ptab[aria-selected="true"] { color: var(--ink); }
+.ptab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 8px; right: 8px; bottom: 2px; height: var(--u);
+  background: var(--ink);
+  box-shadow: 0 var(--u) 0 0 var(--sun);
+}
+.ptab:focus-visible { outline: var(--u) solid var(--sun-lo); outline-offset: -2px; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 16px; padding: 0 5px;
+  font-family: var(--font-px); font-size: 12px; line-height: 12px;
+  background: var(--paper-2); color: var(--ink-2);
+  box-shadow: 0 0 0 var(--u) var(--paper-3);
+  margin: 0 var(--u);
+  white-space: nowrap;
+}
+.chip .px { display: block; }
+.chip.sys { background: var(--blue-pale); color: var(--blue-lo); box-shadow: 0 0 0 var(--u) #a9c4e2; }
+.chip.sage { background: var(--sage-hi); color: var(--sage-ink); box-shadow: 0 0 0 var(--u) var(--sage); }
+.chip.sun { background: var(--sun-hi); color: #6b4a08; box-shadow: 0 0 0 var(--u) var(--sun); }
+.chip.ghost { background: transparent; box-shadow: none; padding: 0; color: var(--muted); }
+html.night .chip.sys { color: #dce9f6; box-shadow: 0 0 0 var(--u) var(--blue); }
+html.night .chip.sage { color: #d6f0c2; box-shadow: 0 0 0 var(--u) var(--sage-lo); }
+html.night .chip.sun { background: #3d2f10; color: #ffe7a3; box-shadow: 0 0 0 var(--u) var(--sun-lo); }
+
+/* growth meter: seed · sprout · bloom, three chunky segments */
+.meter { display: flex; gap: 2px; padding: 2px; background: var(--ink); width: max-content; }
+.meter i { display: block; width: 18px; height: 6px; background: var(--paper-3); box-shadow: inset 0 var(--u) 0 0 rgba(255, 255, 255, 0.25); }
+.meter i.on { background: var(--sage-lo); box-shadow: inset 0 var(--u) 0 0 var(--sage); }
+.meter.bloom i.on { background: #e0708e; box-shadow: inset 0 var(--u) 0 0 #ff9fb6; }
+
+.ptip {
+  position: absolute;
+  padding: 4px 6px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-px); font-size: 12px; line-height: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 0 0 var(--u) var(--paper);
+}
+.ptip::after {
+  content: ""; position: absolute; left: 50%; top: -4px; margin-left: -2px;
+  width: 4px; height: 4px; background: var(--ink);
+}
+
+.ptoast {
+  position: fixed; left: 50%; bottom: 24px; z-index: 120;
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px 8px 8px;
+  font-family: var(--font-px); font-size: 12px; line-height: 12px;
+  pointer-events: none;
+}
+.ptoast.in { animation: pop-in 180ms steps(3); }
+
+/* ---------------------------------------------------------------
+   Motion: few, short, stepped — and off when asked
+   --------------------------------------------------------------- */
+@keyframes pop-in {
+  0% { transform: translate(-50%, 6px) scale(0.96); opacity: 0; }
+  100% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+}
+@keyframes win-in {
+  0% { transform: translateY(8px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes win-out {
+  100% { transform: translateY(8px); opacity: 0; }
+}
+@keyframes heart-pop {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.34); }
+  60% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+@keyframes spark {
+  0% { transform: translate(0, 0); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)); opacity: 0; }
+}
+@keyframes bob { 50% { transform: translateY(-2px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}

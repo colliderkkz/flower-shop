@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>花铺 Pixel UI Kit</title>
+  <style>
+    @font-face { font-family: "FusionPixel"; src: url("/fonts/fusion-pixel-12px.woff2") format("woff2"); }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 32px 60px; font: 12px/18px var(--font-px); color: var(--ink); -webkit-font-smoothing: none; }
+    h1 { font: 24px/24px var(--font-px); font-weight: normal; margin: 0 0 4px; letter-spacing: 2px; }
+    h2 { font: 12px/12px var(--font-px); font-weight: normal; margin: 0 0 14px; color: var(--muted); letter-spacing: 2px; }
+    .lead { color: var(--ink-2); margin: 0 0 28px; font-family: var(--font-read); font-size: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 28px; align-items: start; }
+    section.pw { padding: 0 0 2px; }
+    section .pw-body { padding: 16px; }
+    .sw { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+    .sw div { height: 44px; box-shadow: 0 0 0 2px var(--ink); margin: 2px; }
+    .sw span { display: block; margin-top: 6px; color: var(--ink-2); }
+    .sw small { color: var(--muted); }
+    .rows { display: flex; flex-direction: column; gap: 14px; }
+    .line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .line > label { width: 64px; color: var(--muted); }
+    .icons { display: grid; grid-template-columns: repeat(8, 1fr); gap: 12px 6px; text-align: center; color: var(--muted); }
+    .icons div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .avs { display: flex; gap: 12px; flex-wrap: wrap; }
+    .avs div { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--ink-2); }
+    .type > div { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 2px dashed var(--paper-3); }
+    .type label { color: var(--muted); }
+    .levels { display: flex; gap: 22px; align-items: flex-start; }
+    .feedbox { margin: -16px; }
+    .feedbox .post { background: var(--paper); }
+    .pb.toggle { position: fixed; right: 24px; top: 20px; z-index: 5; }
+  </style>
+  <link rel="stylesheet" href="/prototype/ui.css" />
+  <link rel="stylesheet" href="/prototype/shop.css" />
+  <link rel="stylesheet" href="/prototype/feed.css" />
+  <script src="/prototype/pixel-icons.js"></script>
+</head>
+<body>
+  <button class="pb toggle" onclick="document.documentElement.classList.toggle('night')"><i data-px="moon" data-size="12"></i>白天 / 夜间</button>
+  <h1>花铺 Pixel UI</h1>
+  <h2>DESIGN SYSTEM · PROTOTYPE v0</h2>
+  <p class="lead">一套单位 = 2px 的像素组件：缺角描边、左上受光、右下压暗、按键带 2 单位墨色底座。红色只留给屋顶和提醒红点。</p>
+
+  <div class="grid">
+    <section class="pw">
+      <div class="pw-title"><span class="pw-badge"><i data-px="bloom" data-size="18"></i></span><span class="pw-name">色彩</span><span class="pw-sub">PALETTE</span><span class="pw-seam"></span></div>
+      <div class="pw-body rows">
+        <div class="sw">
+          <div style="background:#fffaf0"></div><div style="background:#f4ecdb"></div><div style="background:#e3d6bb"></div><div style="background:#26221e"></div><div style="background:#8c857b"></div>
+        </div>
+        <div class="sw" style="margin-top:-6px"><span>奶油纸<br /><small>面板</small></span><span>纸凹槽<br /><small>输入 · 井</small></span><span>纸影<br /><small>斜面暗部</small></span><span>墨<br /><small>描边 · 正文</small></span><span>灰石<br /><small>辅助文字</small></span></div>
+        <div class="sw">
+          <div style="background:#a8d58c"></div><div style="background:#3f78b5"></div><div style="background:#ffd166"></div><div style="background:#e5484d"></div><div style="background:#e60012"></div>
+        </div>
+        <div class="sw" style="margin-top:-6px"><span>鼠尾草<br /><small>生长 · 主操作</small></span><span>复古蓝<br /><small>标题栏 · 系统</small></span><span>暖黄<br /><small>强调 · 焦点</small></span><span>花红<br /><small>点赞</small></span><span>屋顶红<br /><small>品牌 · 红点</small></span></div>
+      </div>
+    </section>
+
+    <section class="pw">
+      <div class="pw-title"><span class="pw-badge"><i data-px="log" data-size="18"></i></span><span class="pw-name">文字</span><span class="pw-sub">TYPE</span><span class="pw-seam"></span></div>
+      <div class="pw-body type">
+        <div><label>窗口标题</label><span class="pw-title" style="height:24px;display:inline-flex;padding:0 8px">Flower Feed 花铺动态</span></div>
+        <div><label>面板标题</label><span>像素 12px · 墨色 · 字距 1</span></div>
+        <div><label>正文</label><span style="font:14px/22px var(--font-read)">今天我的小花终于开啦！系统字体 14/22，手机 15/24。</span></div>
+        <div><label>辅助信息</label><span style="color:var(--muted)">2 分钟前 · 1F · 小葵 种的</span></div>
+        <div><label>状态标签</label><span><span class="chip sys"><i data-px="log" data-size="12"></i>花房日志</span><span class="chip sage">开花</span><span class="chip sun">稀有</span></span></div>
+        <div><label>数字</label><span style="font-variant-numeric:tabular-nums">128 · 0 / 280 · No.04</span></div>
+      </div>
+    </section>
+
+    <section class="pw">
+      <div class="pw-title"><span class="pw-badge"><i data-px="plant" data-size="18"></i></span><span class="pw-name">按钮</span><span class="pw-sub">BUTTONS</span><span class="pw-seam"></span></div>
+      <div class="pw-body rows">
+        <div class="line"><label>Default</label><button class="pb sage"><i data-px="water" data-size="12"></i>浇水</button><button class="pb sun"><i data-px="heart" data-size="12"></i>认领</button><button class="pb">取消</button><button class="pb blue sq" aria-label="分享"><i data-px="feed" data-size="12"></i></button><button class="pb rose sq" aria-label="移除"><i data-px="trash" data-size="12"></i></button></div>
+        <div class="line"><label>Hover</label><button class="pb sage" style="filter:brightness(1.04)"><i data-px="water" data-size="12"></i>浇水</button><span style="color:var(--muted)">面亮 4% · 图标上浮 1px</span></div>
+        <div class="line"><label>Pressed</label><button class="pb sage is-pressed"><i data-px="water" data-size="12"></i>浇水</button><span style="color:var(--muted)">下沉 2 单位 · 斜面反转 · 底座消失</span></div>
+        <div class="line"><label>Focus</label><button class="pb sage is-focus"><i data-px="water" data-size="12"></i>浇水</button><span style="color:var(--muted)">暖黄外框，键盘可见</span></div>
+        <div class="line"><label>Disabled</label><button class="pb sage" disabled><i data-px="water" data-size="12"></i>浇水</button><button class="pb" disabled>发布</button><span style="color:var(--muted)">2px 抖点纹</span></div>
+        <div class="line"><label>Loading</label><button class="pb sage is-loading"><i data-px="post" data-size="12"></i>发布</button><button class="pb is-loading">回复</button><span style="color:var(--muted)">三粒种子依次出现</span></div>
+        <div class="line"><label>Ghost</label><button class="pg"><i data-px="heart-off" data-size="12"></i>12</button><button class="pg" style="color:var(--rose)"><i data-px="heart" data-size="12"></i>13</button><button class="pg"><i data-px="reply" data-size="12"></i>2</button><button class="pg"><i data-px="more" data-size="12"></i></button></div>
+      </div>
+    </section>
+
+    <section class="pw">
+      <div class="pw-title"><span class="pw-badge"><i data-px="gear" data-size="18"></i></span><span class="pw-name">边框层级</span><span class="pw-sub">FRAMES</span><span class="pw-seam"></span></div>
+      <div class="pw-body rows">
+        <div class="levels">
+          <div class="pw" style="width:120px;height:84px;padding:10px">L1 窗口<br /><span style="color:var(--muted)">描边+斜面+投影</span></div>
+          <div class="pwell" style="width:120px;height:84px;padding:10px">L2 凹槽<br /><span style="color:var(--muted)">内阴影反向</span></div>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <span class="chip">L3 标签</span>
+            <span class="meter bloom"><i class="on"></i><i class="on"></i><i class="on"></i></span>
+            <span class="meter"><i class="on"></i><i></i><i></i></span>
+          </div>
+        </div>
+        <div class="line"><input class="pin" placeholder="输入框 · 静止" style="flex:1" /><input class="pin is-error" value="超过 280 字" style="flex:1" /></div>
+        <div class="line"><div class="ptabs"><button class="ptab" aria-selected="true">全部</button><button class="ptab">花房日志</button><button class="ptab">我的</button></div></div>
+      </div>
+    </section>
+
+    <section class="pw">
+      <div class="pw-title"><span class="pw-badge"><i data-px="dex" data-size="18"></i></span><span class="pw-name">图标</span><span class="pw-sub">12 × 12 GRID</span><span class="pw-seam"></span></div>
+      <div class="pw-body"><div class="icons" id="icons"></div></div>
+    </section>
+
+    <section class="pw">
+      <div class="pw-title"><span class="pw-badge"><i data-px="face" data-size="18"></i></span><span class="pw-name">头像</span><span class="pw-sub">16 × 16 · ORIGINAL</span><span class="pw-seam"></span></div>
+      <div class="pw-body"><div class="avs" id="avs"></div></div>
+    </section>
+
+    <section class="pw">
+      <div class="pw-title"><span class="pw-badge"><i data-px="feed" data-size="18"></i></span><span class="pw-name">信息流状态</span><span class="pw-sub">FEED STATES</span><span class="pw-seam"></span></div>
+      <div class="pw-body"><div class="feedbox">
+        <div class="skel"><i class="a"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i></div>
+        <div class="feed-loading"><span class="pspin"></span>正在翻找更早的动态…</div>
+        <div class="feed-error"><i data-px="warn" data-size="24"></i>花铺的信号断了一下。<button class="pb sm"><i data-px="back" data-size="12"></i>再试一次</button></div>
+        <div class="end">— 花铺开张的第一天 —</div>
+      </div></div>
+    </section>
+
+    <section class="pw">
+      <div class="pw-title"><span class="pw-badge"><i data-px="bell" data-size="18"></i></span><span class="pw-name">提示</span><span class="pw-sub">TOAST · PILL · MENU</span><span class="pw-seam"></span></div>
+      <div class="pw-body rows">
+        <div class="line"><div class="pw" style="display:flex;align-items:center;gap:8px;padding:8px 12px 8px 8px"><i data-px="check" data-size="24"></i>发好啦！</div>
+          <button class="pb sun sm"><i data-px="sprout" data-size="12"></i>有 2 条新的花房动态</button></div>
+        <div class="pmenu pw" style="position:static;width:160px"><button><i data-px="share" data-size="12"></i>复制链接</button><hr /><button class="danger"><i data-px="flag" data-size="12"></i>举报</button></div>
+      </div>
+    </section>
+  </div>
+  <script>
+    for (const k in PX.ICONS) icons.insertAdjacentHTML("beforeend", `<div>${PX.icon(k, 24)}<span>${k}</span></div>`);
+    for (const k in PX.AVATARS) avs.insertAdjacentHTML("beforeend", `<div>${PX.avatar(k, 48)}<span>${PX.AVATARS[k].name}</span></div>`);
+    PX.hydrate();
+  </script>
+</body>
+</html>
