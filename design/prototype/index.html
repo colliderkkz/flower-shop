@@ -383,21 +383,16 @@
   <canvas id="sky"></canvas>
 
   <header class="hud" aria-label="花铺">
-    <div class="hud-logo pw">
-      <i data-px="shop" data-size="40"></i>
-      <span class="words"><b class="display">花铺</b><small>PIXEL FLOWER SHOP</small></span>
-    </div>
-    <div class="hud-clock pw c-sage" aria-label="花铺时钟与状态">
-      <div class="body">
-        <div class="time"><b class="display" id="hud-time">00:00</b><small id="hud-day">秋 · 第 1 天</small></div>
-        <div class="hud-meters">
-          <i data-px="bloom" data-size="12"></i><span class="meter bloom"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><span>开花 <b>18</b>/<b>25</b></span>
-          <i data-px="water" data-size="12"></i><span class="meter blue"><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i></span><span>今日浇水 <b>41</b></span>
-          <i data-px="face" data-size="12"></i><span class="meter sun"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><span>在花铺 <b>4</b></span>
-        </div>
-      </div>
+    <div class="hud-plate pw">
+      <i data-px="shop" data-size="32"></i>
+      <b class="display">花铺</b>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <span class="hud-now"><b id="hud-time">00:00</b><small id="hud-day">秋 · 第 1 天</small></span>
+      <span class="hud-sep" aria-hidden="true"></span>
+      <span class="hud-online" title="在花铺里的人"><i data-px="face" data-size="12"></i>4</span>
     </div>
   </header>
+  <nav class="floors" id="floors" aria-label="楼层导览"></nav>
   <div class="wrap">
     <div id="shell">
       <canvas id="scene" width="320" height="184"></canvas>
@@ -418,6 +413,7 @@
   <div class="panel pw c-rose" id="emotes"></div>
   <div class="panel pw c-sage" id="editor"></div>
   <aside id="feed" class="feed pw c-sage" aria-label="Flower Feed" hidden></aside>
+  <aside id="feed-peek" class="feed-peek pw c-sage" aria-label="Flower Feed 最新动态"></aside>
   <div id="composer-layer" class="composer-layer" hidden></div>
   <script>
     PX.hydrate();
@@ -429,7 +425,7 @@
       const day = Math.floor((d - start) / 86400000) + 1;
       const name = m >= 2 && m <= 4 ? "春" : m >= 5 && m <= 7 ? "夏" : m >= 8 && m <= 10 ? "秋" : "冬";
       document.getElementById("hud-time").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-      document.getElementById("hud-day").textContent = name + " · 第 " + day + " 天 · 温室 8F";
+      document.getElementById("hud-day").textContent = name + "季 · 第 " + day + " 天";
       setTimeout(tick, 15000);
     })();
   </script>

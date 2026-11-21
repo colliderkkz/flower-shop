@@ -216,6 +216,51 @@
     btn.setAttribute("aria-label", st.unread ? `Flower Feed，${st.unread} 条新动态` : "Flower Feed");
   }
 
+  // ---------- peek: the resting state in the corner ----------
+  const peekEl = $("#feed-peek");
+  let peekFolded = false;
+  function renderPeek() {
+    if (!st.posts.length) st.posts = mockPosts();
+    const latest = [...st.pending, ...st.posts].slice(0, 3);
+    const n = st.unread;
+    peekEl.classList.toggle("folded", peekFolded);
+    peekEl.innerHTML = `
+      <div class="pw-title" data-p="open"><span class="pw-badge">${PX.icon("feed", 18)}</span><span class="pw-name">Flower Feed</span>
+        ${n ? `<span class="chip sun">${n} 新</span>` : ""}<span class="pw-seam"></span>
+        <span class="pw-keys"><button class="pw-key" data-p="fold" aria-label="${peekFolded ? "展开" : "收起"}最新动态" aria-expanded="${!peekFolded}">${PX.icon("fold", 12)}</button></span></div>
+      <div class="rows">${latest.map((p) => p.kind === "sys"
+        ? `<button class="row sys" data-p="open"><span class="sys-ico">${PX.icon(p.icon, 18)}</span><span class="txt"><b>花房日志</b><span>${p.html.replace(/<[^>]+>/g, "")}</span></span><span class="meta">${ago(p.at)}</span></button>`
+        : `<button class="row" data-p="open">${PX.avatar(p.author.av, 20)}<span class="txt"><b>${esc(p.author.name)}</b><span>${esc(p.text)}</span></span><span class="meta">${PX.icon("heart" + (p.liked ? "" : "-off"), 12)}${p.likes || ""}</span></button>`).join("")}</div>
+      <div class="open-all"><button class="pb sage sm" data-p="open">${PX.icon("feed", 12)}打开 Flower Feed</button></div>`;
+  }
+  peekEl.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-p]");
+    if (!t) return;
+    if (t.dataset.p === "fold") { e.stopPropagation(); peekFolded = !peekFolded; renderPeek(); return; }
+    open();
+  });
+
+  // ---------- floor guide ----------
+  const floorsEl = $("#floors");
+  function renderFloors() {
+    const fl = window.__shop.floors().slice().reverse();
+    floorsEl.innerHTML = `<div class="cap">楼层导览</div>` + fl.map((f) => `<button class="fl ${f.key === "green" ? "gh" : ""}" data-k="${f.k}" aria-label="${f.k + 1} 楼 ${f.name}，${f.count} 盆花">
+      <span class="n">${f.k + 1}F</span><span>${f.name}</span><span class="c">${f.count ? PX.icon("sprout", 12) + f.count : ""}</span></button>`).join("");
+    syncFloor();
+  }
+  function syncFloor() {
+    const mid = innerHeight / 2;
+    let best = 0, bd = Infinity;
+    for (const f of window.__shop.floors()) { const d = Math.abs(window.__shop.floorClientY(f.k) - mid); if (d < bd) { bd = d; best = f.k; } }
+    floorsEl.querySelectorAll(".fl").forEach((b) => b.setAttribute("aria-current", String(Number(b.dataset.k) === best)));
+  }
+  floorsEl.addEventListener("click", (e) => {
+    const b = e.target.closest(".fl");
+    if (!b) return;
+    $(".wrap").scrollBy({ top: window.__shop.floorClientY(Number(b.dataset.k)) - innerHeight / 2, behavior: reduced ? "auto" : "smooth" });
+  });
+  $(".wrap").addEventListener("scroll", () => requestAnimationFrame(syncFloor), { passive: true });
+
   // ---------- open / close ----------
   function sideRoom() {
     const shell = $("#shell").getBoundingClientRect();
@@ -234,11 +279,13 @@
     if (!reduced) feedEl.classList.add("in");
     document.documentElement.classList.add("feed-open");
     // when the shop would end up under the feed, slide the shop over instead
-    $(".wrap").classList.toggle("make-room", innerWidth > 720 && sideRoom() < 400 && innerWidth - 400 > $("#shell").offsetWidth);
+    $(".wrap").classList.toggle("make-room", innerWidth > 720 && sideRoom() < 384 && innerWidth - 384 > $("#shell").offsetWidth);
+    $("#floors").classList.toggle("compact", $(".wrap").classList.contains("make-room"));
     btn.setAttribute("aria-expanded", "true");
     renderShell();
     st.unread = 0;
     syncDot();
+    renderPeek();
     setTimeout(() => feedEl.classList.remove("in"), 200);
   }
   function close() {
@@ -246,7 +293,8 @@
     st.open = false;
     btn.setAttribute("aria-expanded", "false");
     document.documentElement.classList.remove("feed-open");
-    const done = () => { feedEl.hidden = true; feedEl.classList.remove("out"); };
+    $("#floors").classList.remove("compact");
+    const done = () => { feedEl.hidden = true; feedEl.classList.remove("out"); renderPeek(); };
     if (reduced || innerWidth <= 720) done();
     else { feedEl.classList.add("out"); setTimeout(done, 110); }
     btn.focus({ preventScroll: true });
@@ -386,7 +434,7 @@
     const p = { id: seq++, kind: "user", author: { id: "u9", name: "豆豆", av: "chick" }, at: Date.now(), text: "有人给我的花点了赞！谢谢不认识的你～", likes: 0, liked: false, replies: [] };
     const s = { id: seq++, kind: "sys", icon: "bloom", at: Date.now(), html: `花园日志：<b>2F</b> 的一盆<b>菊花</b>开花了。`, plantKey: "mum" };
     st.pending.unshift(p, s);
-    if (!st.open) { st.unread += 2; syncDot(); } else syncPill();
+    if (!st.open) { st.unread += 2; syncDot(); renderPeek(); } else syncPill();
   }
   function showNew() {
     const ids = new Set(st.pending.map((p) => p.id));
@@ -534,6 +582,9 @@
   // ?feed=open etc. — for screenshots of each state
   const wait = () => new Promise((r) => { const t = setInterval(() => { if (window.__shop.plants().length) { clearInterval(t); r(); } }, 50); });
   wait().then(() => {
+    renderPeek();
+    renderFloors();
+    setTimeout(syncFloor, 300);
     if (params.get("feed")) { open(); }
     if (params.get("compose")) setTimeout(() => compose(params.get("compose") === "share" ? snap("sunflower") : null), 50);
     if (params.get("tab")) setTimeout(() => feedEl.querySelector(`[data-tab="${params.get("tab")}"]`)?.click(), 600);
