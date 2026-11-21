@@ -1486,29 +1486,31 @@
     const stageName = { seed: "种子", sprout: "发芽", bloom: "开花" }[p.status] || "";
     const who = p.handle
       ? `<a class="who" href="https://x.com/${encodeURIComponent(p.handle)}" target="_blank" rel="noopener">${p.avatar ? `<img class="av" src="${esc(avatarSrc(p.avatar))}" alt="" />` : ""}<span>${esc(p.plantedBy || p.handle)}</span></a>`
-      : `<span class="who">${window.PX ? PX.avatar(["bud", "shroom", "bee", "leaf", "snail", "chick", "cloud", "bug"][(p.plantedBy || "").length % 8], 20) : ""}<span>${esc(p.plantedBy || "路人")}</span></span>`;
+      : `<span>${esc(p.plantedBy || "路人")}</span>`;
+    const facts = [
+      flower || p.plantedBy ? `<div>${PX.icon("plant", 12)}<span class="who">${who}</span> 种的</div>` : "",
+      p.season ? `<div>${PX.icon("sun", 12)}${SEASON_NAMES[p.season]}季花 · ${floor}F${floor === greenhouseFloor() ? " 温室" : ""}</div>` : `<div>${PX.icon("pin", 12)}${floor}F</div>`,
+      p.claimedBy ? `<div>${PX.icon("heart", 12)}${esc(p.claimedBy)} 认领了</div>` : "",
+    ].join("");
     pop.innerHTML = `
-      <div class="pw-title"><span class="pw-badge">${PX.icon(flower ? "bloom" : "gear", 18)}</span>
-        <span class="pw-name">${esc(title)}</span>${no ? `<span class="pw-sub">No.${no}</span>` : ""}<span class="pw-seam"></span>
-        <button class="pb sm sq" data-a="close" aria-label="关闭">${PX.icon("close", 12)}</button></div>
+      <div class="pw-title t-sun"><span class="pw-badge">${PX.icon(flower ? "bloom" : "gear", 18)}</span>
+        <span class="pw-name">${flower ? "花朵档案" : "物品"}</span><span class="pw-sub">${flower ? "FLOWER" : "ITEM"}</span><span class="pw-seam"></span>
+        <span class="pw-keys"><button class="pw-key" data-a="close" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
       <div class="pop-body">
         <div class="pop-head">
-          <div class="pop-well pwell r${tpl && tpl.rare ? tpl.rare : 1}"><div class="pop-art-slot"></div></div>
+          <div class="pop-well r${tpl && tpl.rare ? tpl.rare : 1}">${no ? `<span class="no">${no}</span>` : ""}<div class="pop-art-slot"></div></div>
           <div class="pop-info">
-            ${flower ? `<div class="pop-meter"><span class="meter ${p.status === "bloom" ? "bloom" : ""}">${[1, 2, 3].map((i) => `<i class="${i <= stage ? "on" : ""}"></i>`).join("")}</span><span class="pop-stage">${stageName}</span></div>` : ""}
-            <dl class="pop-facts">
-              ${flower || p.plantedBy ? `<dt>${PX.icon("plant", 12)}</dt><dd>${who}</dd>` : ""}
-              ${p.season ? `<dt>${PX.icon("sun", 12)}</dt><dd>${SEASON_NAMES[p.season]}季花 · ${floor}F${floor === greenhouseFloor() ? " 温室" : ""}</dd>` : `<dt>${PX.icon("pin", 12)}</dt><dd>${floor}F</dd>`}
-              ${flower ? `<dt>${PX.icon("water", 12)}</dt><dd>浇过 ${p.water || 0} 次</dd>` : ""}
-              ${p.claimedBy ? `<dt>${PX.icon("heart", 12)}</dt><dd>${esc(p.claimedBy)} 认领了</dd>` : ""}
-            </dl>
+            <b class="display">${esc(title)}</b>
+            ${flower ? `<div class="pop-stat"><span>成长</span><span class="meter ${p.status === "bloom" ? "bloom" : ""}">${[1, 2, 3].map((i) => `<i class="${i <= stage ? "on" : ""}"></i>`).join("")}</span></div>
+            <div class="pop-stat"><span>浇水</span><span class="meter blue">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= Math.min(5, p.water || 0) ? "on" : ""}"></i>`).join("")}</span></div>` : ""}
+            <div class="pop-facts">${facts}</div>
           </div>
         </div>
         ${p.note ? `<div class="pop-note"><span>${esc(p.note)}</span></div>` : ""}
         ${flower || movable ? `<div class="pop-acts">
-          ${flower ? `<button class="pb ${p.status === "bloom" ? "" : "sage"} wide" data-a="water">${PX.icon("water", 12)}浇水</button>` : ""}
+          ${flower ? `<button class="pb ${p.status === "bloom" ? "blue" : "sage"} wide" data-a="water">${PX.icon("water", 12)}浇水</button>` : ""}
           ${flower && p.status === "bloom" && !mine && !p.claimedBy ? `<button class="pb sun wide" data-a="claim">${PX.icon("heart", 12)}认领</button>` : ""}
-          ${flower ? `<button class="pb blue sq" data-a="share" aria-label="分享到 Flower Feed" title="分享到 Flower Feed">${PX.icon("feed", 12)}</button>` : ""}
+          ${flower ? `<button class="pb sage sq" data-a="share" aria-label="分享到 Flower Feed" title="分享到 Flower Feed">${PX.icon("feed", 12)}</button>` : ""}
           ${movable ? `<button class="pb sq" data-a="move" aria-label="挪位置" title="挪位置">${PX.icon("back", 12)}</button>` : ""}
           ${removable ? `<button class="pb rose sq" data-a="remove" aria-label="移除" title="移除">${PX.icon("trash", 12)}</button>` : ""}
         </div>` : ""}
@@ -1579,7 +1581,7 @@
   function openEmotes(cx, cy) {
     closePop();
     emotesEl.innerHTML =
-      `<div class="pw-title"><span class="pw-badge">${PX.icon("face", 18)}</span><span class="pw-name">我</span><span class="pw-seam"></span></div>` +
+      `<div class="pw-title t-rose"><span class="pw-badge">${PX.icon("face", 18)}</span><span class="pw-name">我的小人</span><span class="pw-sub">ME</span><span class="pw-seam"></span></div>` +
       `<form class="rename"><input class="inp" maxlength="12" placeholder="路人" aria-label="名字" value="${esc(myName)}" />` +
       `<button class="pb sage sq" aria-label="改名">${PX.icon("check", 12)}</button></form>` +
       EMOTES.map((e, i) => `<button data-e="${i}">${esc(e)}</button>`).join("") +
@@ -1674,7 +1676,7 @@
     ed.preset = ed.deco || (artPresets.find((t) => t.art === start) || {}).key || null;
     const rows = kind === "flower" ? ART_H + 7 : ART_H;
     editor.innerHTML = `
-      <div class="pw-title"><span class="pw-badge">${PX.icon("plant", 18)}</span><span class="pw-name">种点什么</span><span class="pw-sub">PLANT</span><span class="pw-seam"></span><button class="pb sm sq" id="ed-x" aria-label="关闭">${PX.icon("close", 12)}</button></div>
+      <div class="pw-title t-sage"><span class="pw-badge">${PX.icon("plant", 18)}</span><span class="pw-name">种点什么</span><span class="pw-sub">PLANT</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="ed-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
       ${kinds.length > 1 ? `<div class="ed-kinds">${kinds.map((k) =>
         `<button class="tog ${k === kind ? "on" : ""}" data-k="${k}">${KIND_NAMES[k]}</button>`).join("")}</div>` : ""}
       <div class="ed-tpl" id="ed-tpl"></div>
@@ -2468,6 +2470,7 @@
     templates: () => templates,
     me: () => me,
     art: (p) => itemCanvas(p, 88, 88),
+    open: (id) => { const p = shop.plants.find((q) => q.id === id); if (p) openPlantPop(p); },
     focus(id) {
       const p = shop.plants.find((q) => q.id === id);
       if (!p) return false;

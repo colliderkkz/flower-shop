@@ -310,6 +310,20 @@
       "..kkkkkkkk..",
       "............",
     ],
+    fold: [
+      "............",
+      "............",
+      "............",
+      "............",
+      "............",
+      "............",
+      "............",
+      ".kkkkkkkkkk.",
+      ".kwwwwwwwsk.",
+      ".kkkkkkkkkk.",
+      "............",
+      "............",
+    ],
     more: [
       "............",
       "............",
@@ -424,6 +438,25 @@
     ],
   };
 
+  // the shop itself, 16 x 16, for the name plate
+  ICONS.shop = [
+    "..kkkkkkkkkkkk..",
+    ".krrrrrrrrrrrrk.",
+    "krRrRrRrRrRrRrRk",
+    "kkkkkkkkkkkkkkkk",
+    ".kmmmmmmmmmmmmk.",
+    ".kmkkkkmmkkkkmk.",
+    ".kmkcbkmmkcbkmk.",
+    ".kmkbBkmmkbBkmk.",
+    ".kmkkkkmmkkkkmk.",
+    ".kmmmmmmmmmmmmk.",
+    ".kmmpmmkkkkmmmk.",
+    ".kmpypmknnkmmmk.",
+    ".kmmpmmknnkmpmk.",
+    ".kmmgmmknNkmgmk.",
+    ".koooOmknnkooOk.",
+    "kkkkkkkkkkkkkkkk",
+  ];
   // outline-only "off" versions (an unliked heart, a muted bell)
   ICONS["heart-off"] = ICONS.heart.map((row) => row.replace(/[rRw]/g, "."));
 

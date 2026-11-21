@@ -373,6 +373,7 @@
       .card.r3::after { animation: none !important; }
     }
   </style>
+  <link rel="stylesheet" href="/prototype/frames.css" />
   <link rel="stylesheet" href="/prototype/ui.css" />
   <link rel="stylesheet" href="/prototype/shop.css" />
   <link rel="stylesheet" href="/prototype/feed.css" />
@@ -382,15 +383,19 @@
   <canvas id="sky"></canvas>
 
   <header class="hud" aria-label="花铺">
-    <div class="hud-plate pw">
-      <span class="hud-logo" aria-hidden="true"></span>
-      <span class="hud-name"><b>花铺</b><small>PIXEL FLOWER SHOP</small></span>
+    <div class="hud-logo pw">
+      <i data-px="shop" data-size="40"></i>
+      <span class="words"><b class="display">花铺</b><small>PIXEL FLOWER SHOP</small></span>
     </div>
-    <div class="hud-stats" aria-label="花铺状态">
-      <span class="chip sage" title="当季"><i data-px="sun" data-size="12"></i>秋 · 8F 温室</span>
-      <span class="chip ghost" title="种下的花"><i data-px="seed" data-size="12"></i>128</span>
-      <span class="chip ghost" title="被认领"><i data-px="heart" data-size="12"></i>31</span>
-      <span class="chip ghost" title="在花铺里"><i data-px="face" data-size="12"></i>4</span>
+    <div class="hud-clock pw c-sage" aria-label="花铺时钟与状态">
+      <div class="body">
+        <div class="time"><b class="display" id="hud-time">00:00</b><small id="hud-day">秋 · 第 1 天</small></div>
+        <div class="hud-meters">
+          <i data-px="bloom" data-size="12"></i><span class="meter bloom"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><span>开花 <b>18</b>/<b>25</b></span>
+          <i data-px="water" data-size="12"></i><span class="meter blue"><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i></span><span>今日浇水 <b>41</b></span>
+          <i data-px="face" data-size="12"></i><span class="meter sun"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><span>在花铺 <b>4</b></span>
+        </div>
+      </div>
     </div>
   </header>
   <div class="wrap">
@@ -398,24 +403,36 @@
       <canvas id="scene" width="320" height="184"></canvas>
       <div id="overlay"></div>
       <div id="dock" class="toolbar pw" role="toolbar" aria-label="工具">
-        <button class="tb" id="b-plant" aria-label="种一盆花" data-tip="种花"><canvas width="11" height="11" hidden></canvas><i data-px="plant"></i></button>
-        <button class="tb" id="b-emote" aria-label="表情" data-tip="表情 · 改名"><i data-px="face"></i></button>
-        <button class="tb" id="b-feed" aria-label="Flower Feed，3 条新动态" aria-expanded="false" data-tip="Flower Feed"><i data-px="feed"></i><b class="dot" aria-hidden="true">3</b></button>
-        <span class="tb-sep" aria-hidden="true"></span>
-        <button class="tb" id="b-night" aria-label="夜间模式" data-tip="夜间模式"><canvas width="11" height="11" hidden></canvas><i class="only-day" data-px="moon"></i><i class="only-night" data-px="sun"></i></button>
-        <button class="tb" id="b-owner" aria-label="店主设置" data-tip="店主设置" hidden><canvas width="11" height="11" hidden></canvas><i data-px="key"></i></button>
+        <button class="tb" id="b-plant" aria-label="种一盆花"><canvas width="11" height="11" hidden></canvas><span class="ico"><i data-px="plant"></i></span><span class="lbl">种花</span></button>
+        <button class="tb" id="b-emote" aria-label="表情与改名"><span class="ico"><i data-px="face"></i></span><span class="lbl">表情</span></button>
+        <button class="tb" id="b-feed" aria-label="Flower Feed，3 条新动态" aria-expanded="false"><span class="ico"><i data-px="feed"></i></span><span class="lbl">动态</span><b class="dot" aria-hidden="true">3</b></button>
+        <button class="tb" id="b-night" aria-label="夜间模式"><canvas width="11" height="11" hidden></canvas><span class="ico"><i class="only-day" data-px="moon"></i><i class="only-night" data-px="sun"></i></span><span class="lbl only-day">夜间</span><span class="lbl only-night">白天</span></button>
+        <button class="tb" id="b-owner" aria-label="店主设置" hidden><canvas width="11" height="11" hidden></canvas><span class="ico"><i data-px="key"></i></span><span class="lbl">店主</span></button>
         <button class="tb" id="b-x" aria-label="用 X 登录" hidden><canvas width="11" height="11" hidden></canvas></button>
       </div>
       <div id="sill"></div>
     </div>
   </div>
 
-  <div class="panel" id="pop"></div>
-  <div class="panel" id="emotes"></div>
-  <div class="panel" id="editor"></div>
-  <aside id="feed" class="feed pw" aria-label="Flower Feed" hidden></aside>
+  <div class="panel pw c-sun" id="pop"></div>
+  <div class="panel pw c-rose" id="emotes"></div>
+  <div class="panel pw c-sage" id="editor"></div>
+  <aside id="feed" class="feed pw c-sage" aria-label="Flower Feed" hidden></aside>
   <div id="composer-layer" class="composer-layer" hidden></div>
-  <script>PX.hydrate();</script>
+  <script>
+    PX.hydrate();
+    // HUD clock: the visitor's own time and the day of the season, like the window views
+    (function tick() {
+      const d = new Date();
+      const m = d.getMonth();
+      const start = new Date(d.getFullYear() - (m < 2 ? 1 : 0), m >= 2 && m <= 4 ? 2 : m >= 5 && m <= 7 ? 5 : m >= 8 && m <= 10 ? 8 : 11, 1);
+      const day = Math.floor((d - start) / 86400000) + 1;
+      const name = m >= 2 && m <= 4 ? "春" : m >= 5 && m <= 7 ? "夏" : m >= 8 && m <= 10 ? "秋" : "冬";
+      document.getElementById("hud-time").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      document.getElementById("hud-day").textContent = name + " · 第 " + day + " 天 · 温室 8F";
+      setTimeout(tick, 15000);
+    })();
+  </script>
   <script src="/prototype/mock.js"></script>
   <script src="/prototype/app.js"></script>
   <script src="/prototype/feed-proto.js"></script>

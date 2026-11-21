@@ -81,6 +81,9 @@
     return `${x.getMonth() + 1}月${x.getDate()}日`;
   }
 
+  // a short stable tag from the author's server id, so two "小葵" can be told apart
+  const uid = (a) => a.handle ? "@" + a.handle : "#" + [...(a.id + "flower")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).slice(-4);
+
   // ---------- rendering ----------
   function flowerCard(f) {
     const rare = f.rare || 1;
@@ -105,22 +108,23 @@
     });
   }
   function replyHtml(r) {
-    return `<div class="reply">${PX.avatar(r.author.av, 20)}
-      <div class="post-head"><span class="name">${esc(r.author.name)}</span><time>${ago(r.at)}</time></div>
-      <div class="post-body">${esc(r.text)}</div></div>`;
+    const mine = r.author.id === ME.id;
+    return `<div class="reply ${mine ? "mine" : ""}">${PX.avatar(mine ? st.myAv : r.author.av, 20)}
+      <div class="bub"><div class="post-head"><span class="name">${esc(mine ? ME.name : r.author.name)}</span><time>${ago(r.at)}</time></div>
+      <div class="post-body">${esc(r.text)}</div></div></div>`;
   }
   function postHtml(p) {
     if (p.kind === "sys") {
       return `<article class="post sys" data-id="${p.id}">
         <span class="sys-ico">${PX.icon(p.icon, 24)}</span>
-        <div><div class="post-head"><span class="chip sys">${PX.icon("log", 12)}花房日志</span><time>${ago(p.at)}</time></div>
-        <div class="post-body">${p.html}${p.plantKey ? ` <span class="go" data-go="${p.plantKey}" role="link" tabindex="0">去看看</span>` : ""}</div></div>
+        <div class="slip"><div class="post-head"><span class="chip sys">${PX.icon("log", 12)}花房日志</span><time>${ago(p.at)}</time></div>
+        <div class="post-body">${p.html}${p.plantKey ? ` <span class="go" data-go="${p.plantKey}" role="link" tabindex="0">去看看 →</span>` : ""}</div></div>
       </article>`;
     }
     const mine = p.author.id === ME.id;
     return `<article class="post" data-id="${p.id}">
       ${PX.avatar(mine ? st.myAv : p.author.av, 32)}
-      <div class="post-head"><span class="name">${esc(mine ? ME.name : p.author.name)}</span>${mine ? `<span class="me-tag">· 我</span>` : ""}<time datetime="${new Date(p.at).toISOString()}">${ago(p.at)}</time></div>
+      <div class="post-head"><span class="name">${esc(mine ? ME.name : p.author.name)}</span><span class="uid">${uid(p.author)}</span>${mine ? `<span class="chip sage">我</span>` : ""}<time datetime="${new Date(p.at).toISOString()}">${ago(p.at)}</time></div>
       <div>
         <div class="post-body">${esc(p.text)}</div>
         ${p.flower ? flowerCard(p.flower) : ""}
@@ -133,7 +137,7 @@
       </div>
       ${p.open ? `<div class="replies">${p.replies.map(replyHtml).join("")}
         <form class="reply-form" data-reply="${p.id}"><input class="pin" maxlength="280" placeholder="回复 ${esc(mine ? "大家" : p.author.name)}…" aria-label="写回复" />
-        <button class="pb sage sm" type="submit">${PX.icon("post", 12)}回复</button></form></div>` : ""}
+        <button class="pb sage" type="submit">${PX.icon("post", 12)}回复</button></form></div>` : ""}
     </article>`;
   }
   function emptyHtml() {
@@ -143,6 +147,7 @@
         <span class="sign">${PX.icon("feed", 24)}</span>
         ${PX.icon("sprout", 48)}
       </div>
+      <b class="display">静悄悄…</b>
       <p>这里还静悄悄的，<br />留下第一句话吧。</p>
       <button class="pb sage" data-act="compose">${PX.icon("post", 12)}写第一条</button>
     </div>`;
@@ -160,19 +165,29 @@
   function renderShell() {
     feedEl.innerHTML = `
       <div class="pw-title"><span class="pw-badge">${PX.icon("feed", 18)}</span><span class="pw-name">Flower Feed</span><span class="pw-sub">花铺动态</span><span class="pw-seam"></span>
-        <button class="pb sm sq" data-act="close" aria-label="关闭 Flower Feed">${PX.icon("close", 12)}</button></div>
-      <div class="feed-bar">
+        <span class="pw-keys"><button class="pw-key" data-act="fold" aria-label="收起" aria-expanded="true">${PX.icon("fold", 12)}</button><button class="pw-key" data-act="close" aria-label="关闭 Flower Feed">${PX.icon("close", 12)}</button></span></div>
+      <div class="feed-banner">
+        <div class="logo"><b class="display">Flower Feed</b><small>花铺的公共记忆</small></div>
+        <div class="spr" aria-hidden="true">${PX.icon("sprout", 24)}<span class="s2">${PX.icon("bloom", 24)}</span>${PX.icon("plant", 24)}</div>
+        <i class="twinkle" style="left:58%;top:10px"></i><i class="twinkle" style="left:66%;top:34px;animation-delay:.6s"></i>
+      </div>
+      <div class="feed-tabs">
         <div class="ptabs" role="tablist">
           ${[["all", "全部"], ["sys", "花房日志"], ["mine", "我的"]].map(([k, n]) => `<button class="ptab" role="tab" data-tab="${k}" aria-selected="${st.tab === k}">${n}</button>`).join("")}
         </div>
-        <span class="live"><i></i>4 人在花铺</span>
+        <span class="live"><i></i>LIVE</span>
       </div>
-      <div class="feed-prompt">${PX.avatar(st.myAv, 24)}<button class="fake-input" data-act="compose">今天花铺里发生了什么？</button>
+      <div class="feed-prompt">${PX.avatar(st.myAv, 24)}<button class="fake-input" data-act="compose"><span class="caret"></span>今天花铺里发生了什么？</button>
         <button class="pb sage sq" data-act="compose" aria-label="发布动态">${PX.icon("post", 12)}</button></div>
       <div class="feed-scroll" tabindex="-1">
         <div class="feed-new" hidden><button class="pb sun sm" data-act="show-new">${PX.icon("sprout", 12)}<span></span></button></div>
         <div class="feed-list" role="feed" aria-busy="false"></div>
+      </div>
+      <div class="pw-status" aria-hidden="true">
+        <span>${PX.icon("face", 12)}在花铺 4</span><span class="grow">${PX.icon("feed", 12)}今天 12 条动态</span><span id="feed-clock"></span>
       </div>`;
+    const ck = $("#feed-clock", feedEl);
+    if (ck) { const d = new Date(); ck.textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
     renderList();
   }
   function renderList(keepScroll = true) {
@@ -261,7 +276,8 @@
     }
     const act = t.dataset.act;
     const post = st.posts.find((p) => p.id === Number(t.closest("[data-id]")?.dataset.id));
-    if (act === "close") close();
+    if (act === "fold") { const f = feedEl.classList.toggle("folded"); t.setAttribute("aria-expanded", String(!f)); }
+    else if (act === "close") close();
     else if (act === "compose") compose();
     else if (act === "show-new") showNew();
     else if (act === "like" && post) like(post, t);
@@ -298,6 +314,11 @@
     $(".n", b).textContent = post.likes || "";
     if (post.liked && !reduced) {
       b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
+      const plus = document.createElement("span");
+      plus.className = "plus";
+      plus.textContent = "+1";
+      b.appendChild(plus);
+      setTimeout(() => plus.remove(), 650);
       for (let i = 0; i < 6; i++) {
         const s = document.createElement("i");
         s.className = "spark";
@@ -314,7 +335,7 @@
     document.querySelector(".pmenu")?.remove();
     const mine = post.author.id === ME.id;
     const m = document.createElement("div");
-    m.className = "pmenu pw";
+    m.className = "pmenu pw c-blue";
     m.setAttribute("role", "menu");
     m.innerHTML = mine
       ? `<button role="menuitem" data-m="copy">${PX.icon("share", 12)}复制链接</button><hr /><button role="menuitem" class="danger" data-m="delete">${PX.icon("trash", 12)}删除这条</button>`
@@ -385,19 +406,19 @@
     layer.hidden = false;
     layer.classList.toggle("on-feed", st.open && innerWidth > 720);
     layer.innerHTML = `
-      <form class="composer pw" role="dialog" aria-modal="true" aria-labelledby="cmp-t" novalidate>
-        <div class="pw-title"><span class="pw-badge">${PX.icon("post", 18)}</span><span class="pw-name" id="cmp-t">${attach ? "分享这朵花" : "写一条动态"}</span><span class="pw-seam"></span>
-          <button type="button" class="pb sm sq" data-c="cancel" aria-label="取消">${PX.icon("close", 12)}</button></div>
+      <form class="composer pw c-blue" role="dialog" aria-modal="true" aria-labelledby="cmp-t" novalidate>
+        <div class="pw-title"><span class="pw-badge">${PX.icon("post", 18)}</span><span class="pw-name" id="cmp-t">${attach ? "分享这朵花" : "写一条动态"}</span><span class="pw-sub">NEW POST</span><span class="pw-seam"></span>
+          <span class="pw-keys"><button type="button" class="pw-key" data-c="cancel" aria-label="取消">${PX.icon("close", 12)}</button></span></div>
         <div class="pw-body">
           <div class="who"><button type="button" class="avbtn" data-c="avatars" aria-label="换头像" style="border:0;background:none;padding:0;cursor:pointer">${PX.avatar(st.myAv, 32)}</button>
-            <span>${esc(ME.name)}<br /><span class="muted">以访客身份发布</span></span>
+            <span>${esc(ME.name)} <span class="muted">${uid(ME)}</span><br /><span class="muted">以访客身份发布 · 点头像可以换</span></span>
           </div>
           <div class="avs" hidden>${AV_KEYS.map((k) => `<button type="button" data-av="${k}" aria-pressed="${k === st.myAv}" title="${PX.AVATARS[k].name}">${PX.avatar(k, 24)}</button>`).join("")}</div>
           <textarea class="pin" name="text" maxlength="600" placeholder="${attach ? "今天我的小花终于开啦！" : "今天花铺里发生了什么？"}" aria-describedby="cmp-hint"></textarea>
           ${attach ? `<div class="attach">${flowerCard(attach)}<button type="button" class="pb sm sq rm" data-c="detach" aria-label="不带这朵花">${PX.icon("close", 12)}</button></div>` : ""}
           <p class="hint" id="cmp-hint" aria-live="polite"></p>
           <div class="foot">
-            <span class="count"><span class="bar"><i style="width:0"></i></span><span class="num">0 / ${MAX}</span></span>
+            <span class="count"><span class="meter">${"<i></i>".repeat(10)}</span><span class="num">0 / ${MAX}</span></span>
             <button type="button" class="pb" data-c="cancel">取消</button>
             <button type="submit" class="pb sage" data-c="send" disabled>${PX.icon("post", 12)}发布</button>
           </div>
@@ -412,7 +433,10 @@
     const update = () => {
       const n = glen(ta.value.trim());
       $(".num", count).textContent = `${glen(ta.value)} / ${MAX}`;
-      $(".bar i", count).style.width = Math.min(100, (glen(ta.value) / MAX) * 100) + "%";
+      const lit = Math.min(10, Math.ceil((glen(ta.value) / MAX) * 10));
+      const meter = $(".meter", count);
+      meter.className = "meter " + (glen(ta.value) > MAX ? "bloom" : glen(ta.value) > MAX - 20 ? "sun" : "");
+      meter.querySelectorAll("i").forEach((x, i) => x.classList.toggle("on", i < lit));
       count.classList.toggle("warn", glen(ta.value) > MAX - 20 && glen(ta.value) <= MAX);
       count.classList.toggle("over", glen(ta.value) > MAX);
       send.disabled = (n === 0 && !attach) || glen(ta.value) > MAX;
