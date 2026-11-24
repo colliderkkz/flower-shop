@@ -489,7 +489,15 @@
         </div>
       </div>
       <div class="avd-inks">${AV_INKS.map((ch) => `<button type="button" data-ink="${ch}" style="background:${PX.PAL[ch]}" aria-label="颜色 ${PX.PAL[ch]}" aria-pressed="${ch === ink}"></button>`).join("")}<button type="button" data-ink="." class="erase" aria-label="橡皮" aria-pressed="false">✕</button></div>
-      <div class="avd-foot"><button type="button" class="pb sm" data-d="clear">清空</button><span class="sp"></span>
+      <div class="avd-imp" hidden>
+        <span class="avd-cap">图片转像素</span>
+        <label><input type="checkbox" data-o="removeBg" checked />去背景</label>
+        <label><input type="checkbox" data-o="outline" checked />描边</label>
+        <label>颜色 <select data-o="colors"><option value="4">4</option><option value="6">6</option><option value="8" selected>8</option><option value="12">12</option><option value="0">全部</option></select></label>
+      </div>
+      <div class="avd-foot"><button type="button" class="pb sm" data-d="clear">清空</button>
+        <button type="button" class="pb sm" data-d="import" title="选一张图片，自动变成 16 × 16 像素头像（也可以拖进画板或粘贴）">${PX.icon("post", 12)}导入图片</button>
+        <input type="file" accept="image/*" hidden /><span class="sp"></span>
         <button type="button" class="pb sm" data-d="cancel">取消</button><button type="button" class="pb sage sm" data-d="save">${PX.icon("check", 12)}用这个</button></div>`;
     box.hidden = false;
     const cv = $("canvas", box);
@@ -522,6 +530,40 @@
       last = [x, y];
       paint();
     };
+    // ---- import a picture: it becomes a 16 x 16 drawing you can keep editing ----
+    let src = null; // the decoded picture, kept so the options below can redo the conversion
+    const file = $("input[type=file]", box);
+    const imp = $(".avd-imp", box);
+    const hint = (t) => { $(".hint", form).textContent = t; };
+    const convert = () => {
+      if (!src) return;
+      const opt = (k) => $(`[data-o=${k}]`, imp);
+      const keys = Object.keys(PX.PAL);
+      const r = PXIZE.fromImage(src, { w: AV_N, h: AV_N, palette: keys.map((k) => PX.PAL[k]), ink: keys.indexOf("k"),
+        removeBg: opt("removeBg").checked, outline: opt("outline").checked, colors: Number(opt("colors").value) });
+      r.idx.forEach((v, i) => { px[(i / AV_N) | 0][i % AV_N] = v < 0 ? "." : keys[v]; });
+      if (r.bgHex) {
+        bg = PXIZE.closestHex(r.bgHex, AV_BGS);
+        box.querySelectorAll("[data-bg]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.bg === bg)));
+      }
+      paint();
+    };
+    async function load(f) {
+      if (!f) return;
+      const bmp = await PXIZE.decode(f);
+      if (!bmp) { hint("这张图打不开，换成 15MB 以内的 JPG 或 PNG 试试"); return; }
+      src = bmp;
+      imp.hidden = false;
+      convert();
+      hint("转好啦，可以接着用画笔改");
+    }
+    file.onchange = () => { load(file.files[0]); file.value = ""; };
+    imp.onchange = convert;
+    cv.ondragover = (e) => { e.preventDefault(); cv.classList.add("drop"); };
+    cv.ondragleave = () => cv.classList.remove("drop");
+    cv.ondrop = (e) => { e.preventDefault(); cv.classList.remove("drop"); load(e.dataTransfer.files[0]); };
+    box.onpaste = (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); load(f); } };
+
     cv.onpointerdown = (e) => { down = true; last = null; cv.setPointerCapture(e.pointerId); at(e); };
     cv.onpointermove = (e) => { if (down) at(e); };
     cv.onpointerup = cv.onpointercancel = () => { down = false; last = null; };
@@ -530,6 +572,7 @@
       if (!b) return;
       if (b.dataset.ink) { ink = b.dataset.ink; box.querySelectorAll("[data-ink]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }
       else if (b.dataset.bg) { bg = b.dataset.bg; box.querySelectorAll("[data-bg]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); paint(); }
+      else if (b.dataset.d === "import") file.click();
       else if (b.dataset.d === "clear") { px.forEach((r) => r.fill(".")); paint(); }
       else if (b.dataset.d === "cancel") { box.hidden = true; box.innerHTML = ""; }
       else if (b.dataset.d === "save") {
