@@ -410,6 +410,22 @@ html.feed-open .composer-layer.on-feed { place-items: center end; padding-right:
 .composer .avs[hidden] { display: none; }
 .composer .avs button { border: 0; padding: 0; background: none; }
 .composer .avs button[aria-pressed="true"] .avatar { outline: 2px solid var(--sun-lo); outline-offset: 0; border-image-source: var(--fr-plate-sun); }
+.composer .avs .av-new { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; min-height: 32px; font: 12px/12px var(--font-px); color: var(--ink); cursor: pointer;
+  border: 2px dashed var(--muted); background: transparent; }
+.composer .avs .av-new:hover { border-color: var(--sun-deep); color: var(--sun-deep); }
+.composer .av-draw { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 2px solid var(--muted); background: var(--paper, #fffaf0); }
+.composer .av-draw[hidden] { display: none; }
+.composer .avd-main { display: flex; gap: 10px; align-items: flex-start; }
+.composer .av-draw canvas { width: 192px; height: 192px; max-width: 60vw; max-height: 60vw; image-rendering: pixelated; touch-action: none; cursor: crosshair; border: 2px solid var(--px-ink, #26221e); }
+.composer .avd-side { display: flex; flex-direction: column; gap: 6px; }
+.composer .avd-cap { font: 12px/12px var(--font-px); color: var(--muted); }
+.composer .avd-bgs, .composer .avd-inks { display: flex; flex-wrap: wrap; gap: 3px; }
+.composer .avd-bgs { max-width: 72px; }
+.composer .avd-bgs button, .composer .avd-inks button { width: 20px; height: 20px; padding: 0; border: 2px solid var(--px-ink, #26221e); cursor: pointer; }
+.composer .avd-inks .erase { background: #fff; font: 10px/1 var(--font-px); color: var(--rose-deep); }
+.composer .avd-bgs button[aria-pressed="true"], .composer .avd-inks button[aria-pressed="true"] { outline: 2px solid var(--sun-lo); outline-offset: 1px; }
+.composer .avd-foot { display: flex; gap: 4px; align-items: center; }
+.composer .avd-foot .sp { margin-left: auto; }
 
 .petal { position: fixed; z-index: 130; width: 4px; height: 4px; pointer-events: none; animation: spark 700ms steps(6) forwards; }
 

@@ -14,7 +14,25 @@
   const feedEl = $("#feed");
   const layer = $("#composer-layer");
   const btn = $("#b-feed");
-  const AV_KEYS = Object.keys(PX.AVATARS);
+  const AV_KEYS = Object.keys(PX.AVATARS).filter((k) => k !== "custom");
+
+  // ---------- custom avatar: a 16 x 16 drawing kept in this browser ----------
+  const AV_N = 16;
+  const AV_INKS = ["k", "w", "m", "s", "S", "g", "G", "l", "b", "B", "c", "r", "R", "p", "P", "y", "Y", "o", "O", "n", "N", "v", "V"];
+  const AV_BGS = ["#ffe3ea", "#fff3c4", "#e3f4d6", "#dcefff", "#ece4ff", "#f4efe6"];
+  const validRows = (rows) => Array.isArray(rows) && rows.length === AV_N && rows.every((r) => typeof r === "string" && r.length === AV_N && [...r].every((ch) => ch === "." || PX.PAL[ch]));
+  function loadCustomAv() {
+    try {
+      const v = JSON.parse(localStorage.getItem("fs_custom_av") || "null");
+      if (v && validRows(v.rows)) PX.AVATARS.custom = { name: "我画的", bg: AV_BGS.includes(v.bg) ? v.bg : AV_BGS[0], rows: v.rows };
+    } catch {}
+  }
+  function saveCustomAv(rows, bg) {
+    PX.AVATARS.custom = { name: "我画的", bg, rows };
+    try { localStorage.setItem("fs_custom_av", JSON.stringify({ rows, bg })); } catch {}
+  }
+  loadCustomAv();
+  const avKeys = () => (PX.AVATARS.custom ? [...AV_KEYS, "custom"] : AV_KEYS);
 
   const ME = { id: "me", name: "小园丁", av: "leaf" };
   const now = Date.now();
@@ -68,7 +86,7 @@
     loading: false,
     done: false,
     unread: 3,
-    myAv: ME.av,
+    myAv: PX.AVATARS.custom ? "custom" : ME.av,
   };
 
   // ---------- time ----------
@@ -448,6 +466,86 @@
   setTimeout(arrive, Number(params.get("arrive") || 9000));
 
   // ---------- composer ----------
+  function avRow() {
+    return avKeys().map((k) => `<button type="button" data-av="${k}" aria-pressed="${k === st.myAv}" title="${PX.AVATARS[k].name}">${PX.avatar(k, 24)}</button>`).join("")
+      + `<button type="button" class="av-new" data-c="draw-av" title="${PX.AVATARS.custom ? "改我画的头像" : "自己画一个头像"}" aria-label="${PX.AVATARS.custom ? "改我画的头像" : "自己画一个头像"}">${PX.icon("post", 12)}<span>${PX.AVATARS.custom ? "改画" : "自己画"}</span></button>`;
+  }
+
+  // a 16 x 16 pixel editor that opens under the avatar row
+  function openAvDraw(form) {
+    const box = $(".av-draw", form);
+    const cur = PX.AVATARS.custom;
+    const px = cur ? cur.rows.map((r) => [...r]) : Array.from({ length: AV_N }, () => Array(AV_N).fill("."));
+    let bg = cur ? cur.bg : AV_BGS[0];
+    let ink = "k";
+    const SC = 12;
+    box.innerHTML = `
+      <div class="avd-main">
+        <canvas width="${AV_N * SC}" height="${AV_N * SC}" aria-label="头像画板，16 × 16 格"></canvas>
+        <div class="avd-side">
+          <span class="avd-cap">预览</span><span class="avd-prev"></span>
+          <span class="avd-cap">底色</span>
+          <div class="avd-bgs">${AV_BGS.map((c) => `<button type="button" data-bg="${c}" style="background:${c}" aria-label="底色 ${c}" aria-pressed="${c === bg}"></button>`).join("")}</div>
+        </div>
+      </div>
+      <div class="avd-inks">${AV_INKS.map((ch) => `<button type="button" data-ink="${ch}" style="background:${PX.PAL[ch]}" aria-label="颜色 ${PX.PAL[ch]}" aria-pressed="${ch === ink}"></button>`).join("")}<button type="button" data-ink="." class="erase" aria-label="橡皮" aria-pressed="false">✕</button></div>
+      <div class="avd-foot"><button type="button" class="pb sm" data-d="clear">清空</button><span class="sp"></span>
+        <button type="button" class="pb sm" data-d="cancel">取消</button><button type="button" class="pb sage sm" data-d="save">${PX.icon("check", 12)}用这个</button></div>`;
+    box.hidden = false;
+    const cv = $("canvas", box);
+    const g = cv.getContext("2d");
+    const rowsOf = () => px.map((r) => r.join(""));
+    const paint = () => {
+      g.fillStyle = bg; g.fillRect(0, 0, cv.width, cv.height);
+      for (let y = 0; y < AV_N; y++) for (let x = 0; x < AV_N; x++) {
+        const ch = px[y][x];
+        if (ch !== ".") { g.fillStyle = PX.PAL[ch]; g.fillRect(x * SC, y * SC, SC, SC); }
+      }
+      g.fillStyle = "rgba(38,34,30,.12)";
+      for (let i = 1; i < AV_N; i++) { g.fillRect(i * SC, 0, 1, cv.height); g.fillRect(0, i * SC, cv.width, 1); }
+      const tmp = PX.AVATARS.__draft = { name: "", bg, rows: rowsOf() };
+      $(".avd-prev", box).innerHTML = PX.avatar("__draft", 32);
+      delete PX.AVATARS.__draft; void tmp;
+    };
+    let down = false, last = null;
+    const cell = (e) => {
+      const r = cv.getBoundingClientRect();
+      return [Math.floor(((e.clientX - r.left) / r.width) * AV_N), Math.floor(((e.clientY - r.top) / r.height) * AV_N)];
+    };
+    const dot = (x, y) => { if (x >= 0 && y >= 0 && x < AV_N && y < AV_N) px[y][x] = ink; };
+    // fill every cell between the last point and this one, so a quick stroke stays unbroken
+    const at = (e) => {
+      const [x, y] = cell(e);
+      const [x0, y0] = last || [x, y];
+      const n = Math.max(Math.abs(x - x0), Math.abs(y - y0));
+      for (let i = 0; i <= n; i++) dot(Math.round(x0 + ((x - x0) * i) / (n || 1)), Math.round(y0 + ((y - y0) * i) / (n || 1)));
+      last = [x, y];
+      paint();
+    };
+    cv.onpointerdown = (e) => { down = true; last = null; cv.setPointerCapture(e.pointerId); at(e); };
+    cv.onpointermove = (e) => { if (down) at(e); };
+    cv.onpointerup = cv.onpointercancel = () => { down = false; last = null; };
+    box.onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.ink) { ink = b.dataset.ink; box.querySelectorAll("[data-ink]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }
+      else if (b.dataset.bg) { bg = b.dataset.bg; box.querySelectorAll("[data-bg]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); paint(); }
+      else if (b.dataset.d === "clear") { px.forEach((r) => r.fill(".")); paint(); }
+      else if (b.dataset.d === "cancel") { box.hidden = true; box.innerHTML = ""; }
+      else if (b.dataset.d === "save") {
+        if (rowsOf().every((r) => /^\.+$/.test(r))) { $(".hint", form).textContent = "先画点什么吧"; return; }
+        saveCustomAv(rowsOf(), bg);
+        st.myAv = "custom";
+        box.hidden = true; box.innerHTML = "";
+        $(".avs", form).innerHTML = avRow();
+        $(".avbtn", form).innerHTML = PX.avatar(st.myAv, 32);
+        $(".hint", form).textContent = "";
+        if (st.open) renderShell(); // posts and replies by me show the new face
+      }
+    };
+    paint();
+  }
+
   let attach = null;
   function compose(flower) {
     attach = flower || null;
@@ -461,7 +559,8 @@
           <div class="who"><button type="button" class="avbtn" data-c="avatars" aria-label="换头像" style="border:0;background:none;padding:0;cursor:pointer">${PX.avatar(st.myAv, 32)}</button>
             <span>${esc(ME.name)} <span class="muted">${uid(ME)}</span><br /><span class="muted">以访客身份发布 · 点头像可以换</span></span>
           </div>
-          <div class="avs" hidden>${AV_KEYS.map((k) => `<button type="button" data-av="${k}" aria-pressed="${k === st.myAv}" title="${PX.AVATARS[k].name}">${PX.avatar(k, 24)}</button>`).join("")}</div>
+          <div class="avs" hidden>${avRow()}</div>
+          <div class="av-draw" hidden></div>
           <textarea class="pin" name="text" maxlength="600" placeholder="${attach ? "今天我的小花终于开啦！" : "今天花铺里发生了什么？"}" aria-describedby="cmp-hint"></textarea>
           ${attach ? `<div class="attach">${flowerCard(attach)}<button type="button" class="pb sm sq rm" data-c="detach" aria-label="不带这朵花">${PX.icon("close", 12)}</button></div>` : ""}
           <p class="hint" id="cmp-hint" aria-live="polite"></p>
@@ -497,7 +596,8 @@
     setTimeout(() => ta.focus(), 30);
     form.onclick = (e) => {
       const b = e.target.closest("[data-c], [data-av]");
-      if (!b) return;
+      if (!b || b.closest(".av-draw")) return;
+      if (b.dataset.c === "draw-av") { openAvDraw(form); return; }
       if (b.dataset.av) {
         st.myAv = b.dataset.av;
         form.querySelectorAll("[data-av]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
