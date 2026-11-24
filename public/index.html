@@ -325,6 +325,11 @@
     #ch-grid { width: 208px; height: 320px; image-rendering: pixelated; cursor: crosshair; touch-action: none; border: 1px solid var(--ink); flex: 0 0 auto; }
     .ch-prev canvas { width: 87px; height: 66px; image-rendering: pixelated; border: 1px solid var(--line); display: block; }
     .ed-side { display: flex; flex-direction: column; gap: 10px; width: 100px; }
+    .ch-imp { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 8px; max-width: 330px; }
+    .ch-imp[hidden] { display: none; }
+    .ch-imp label { display: inline-flex; gap: 3px; align-items: center; cursor: pointer; }
+    .ch-imp select { font: inherit; border: 1px solid var(--ink); background: var(--panel); color: var(--ink); }
+    #ch-grid.drop { outline: 2px dashed #e60012; outline-offset: 2px; }
     .ed-pal, .ed-pots { display: grid; grid-template-columns: repeat(4, 22px); gap: 3px; }
     .ed-pal button, .ed-pots button {
       width: 22px;
@@ -395,6 +400,7 @@
   <div class="panel" id="pop"></div>
   <div class="panel" id="emotes"></div>
   <div class="panel" id="editor"></div>
+  <script src="/pixelize.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
