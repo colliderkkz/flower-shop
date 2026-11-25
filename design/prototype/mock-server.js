@@ -24,7 +24,7 @@
     u1aaaaaa0001: { name: "小葵", av: "bud", charms: ["latte", "cocoa"] },
     u2bbbbbb0002: { name: "momo", av: "bee", charms: ["matcha"] },
     u3cccccc0003: { name: "夜猫子", av: "snail", charms: [] },
-    u4dddddd0004: { name: "阿蓝", av: "cloud", charms: ["americano", "milk", "oolong"] },
+    u4dddddd0004: { name: "阿蓝", av: "cloud", charms: ["americano", "strawberry", "osmanthus"] },
     u9eeeeee0009: { name: "豆豆", av: "chick", charms: [] },
   };
   const avatarOk = (v) => typeof v === "string" && (/^(bud|leaf|bee|chick|cloud|snail|bug|shroom)$/.test(v)
