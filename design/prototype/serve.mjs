@@ -1,16 +1,22 @@
-// Local preview for the visual prototype. Mock data only; nothing touches a real shop.
-//   node design/prototype/serve.mjs     (Node 22.18+ / 24, which can import the .ts templates)
-//   then open http://localhost:8790/prototype/          and  /prototype/kit.html
+// Local preview of the real front end on mock data; nothing touches a real shop.
+//   node design/prototype/serve.mjs     (Node 22.18+ / 24, which can import the .ts sources)
+//   then open http://localhost:8790/prototype/   (?owner=1 to be the shop owner)   and  /prototype/kit.html
+// /prototype/ is public/index.html with mock-server.js in front of app.js: the page, app.js and feed.js are the
+// production files, so a change made there shows up here too. See docs/architecture.md.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TEMPLATES, templateArt } from "../../src/templates.ts";
+import { CHARM_PAL, CHARM_RING, DRINKS, DRINK_CATS, SEED_PRICE, SHOW_MAX } from "../../src/perks.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, "../../public");
 const DESIGN = path.resolve(here, "..");
 const PORT = Number(process.env.PORT || 8790);
+
+// the counter menu, as /api/drinks serves it (src/index.ts)
+const DRINKS_MENU = { cats: DRINK_CATS, pal: CHARM_PAL, ring: CHARM_RING, drinks: DRINKS, seedPrice: SEED_PRICE, showMax: SHOW_MAX };
 
 function mockState() {
   const FLOOR_Y = 172, STORY_H = 70, now = Date.now();
@@ -22,7 +28,8 @@ function mockState() {
   F("clock", 97, 87); F("pendant", 114, 57); F("vine", 156, 55); F("vine", 242, 55);
   for (let k = 2; k < 8; k++) F("window", 74, FLOOR_Y - k * STORY_H - 36);
   const t = (k) => TEMPLATES.find((x) => x.key === k) || TEMPLATES[0];
-  const fl = (key, x, y, o = {}) => P({ art: templateArt(key), season: t(key).season || "", x, y, ...o });
+  // templateKey only helps the mock feed pick a flower to share; the real state has no such field
+  const fl = (key, x, y, o = {}) => P({ art: templateArt(key), season: t(key).season || "", templateKey: key, x, y, ...o });
   fl("lily", 146, 138, { plantedBy: "店主", note: "像水母一样漂呀漂", pot: 1, water: 2 });
   fl("sunflower", 246, 172, { plantedBy: "店主", note: "热乎乎的", pot: 2 });
   fl("dandelion", 74, 66, { plantedBy: "店主", note: "吹一口气就飞走啦" });
@@ -36,35 +43,32 @@ function mockState() {
     serverTime: now };
 }
 
-// a pretend shop socket: says hello with the mock state and three other visitors
 const MOCK_JS = () => `window.__MOCK_STATE__ = ${JSON.stringify(mockState())};
-(() => {
-  class FakeWS {
-    constructor() { this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 10); }
-    send(raw) {
-      const m = JSON.parse(raw);
-      if (m.type !== "hello") return;
-      const msg = { type: "welcome", you: { sid: "me000001", name: m.name, look: m.look, x: 60, y: 172, owner: "abc", synced: false, isOwner: /[?&]owner=1/.test(location.search) },
-        peers: [{ sid: "p1", name: "小葵", look: [1, 3, 1], x: 180, y: 172 }, { sid: "p2", name: "momo", look: [4, 5, 2], x: 210, y: 102 }, { sid: "p3", name: "夜猫子", look: [7, 6, 0], x: 240, y: 32 }],
-        state: window.__MOCK_STATE__ };
-      setTimeout(() => this.onmessage && this.onmessage({ data: JSON.stringify(msg) }), 5);
-    }
-    close() {}
-  }
-  window.WebSocket = FakeWS;
-})();`;
+window.__MOCK_DRINKS__ = ${JSON.stringify(DRINKS_MENU)};
+` + fs.readFileSync(path.join(here, "mock-server.js"), "utf8");
 
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
+// the production page, with the mock data layer loaded before app.js
+const PAGE = () => fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8")
+  .replace("<title>花铺</title>", "<title>花铺 · 原型（模拟数据）</title>")
+  .replace('<script src="/app.js"></script>', '<script src="/prototype/mock.js"></script>\n  <script src="/app.js"></script>');
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png" };
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
-  if (u.pathname === "/api/templates") return res.end(JSON.stringify(TEMPLATES));
-  if (u.pathname === "/api/state") return res.end(JSON.stringify(mockState()));
+  const json = (v) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(v)); };
+  if (u.pathname === "/api/templates") return json(TEMPLATES);
+  if (u.pathname === "/api/state") return json(mockState());
+  if (u.pathname === "/api/drinks") return json(DRINKS_MENU);
+  if (u.pathname === "/api/me") return json({ login: false, user: null });
   if (u.pathname === "/favicon.ico") { res.statusCode = 204; return res.end(); }
-  if (u.pathname === "/api/me") return res.end('{"login":false,"user":null}');
   if (u.pathname === "/prototype/mock.js") { res.setHeader("content-type", TYPES[".js"]); return res.end(MOCK_JS()); }
+  if (u.pathname === "/" || u.pathname === "/prototype" || u.pathname === "/prototype/" || u.pathname === "/prototype/index.html") {
+    res.setHeader("content-type", TYPES[".html"]);
+    return res.end(PAGE());
+  }
+  // design tools (kit.html, sky and scene sketches) from design/, everything else from public/
   for (const root of [DESIGN, PUBLIC]) {
-    let p = path.join(root, decodeURIComponent(u.pathname));
-    if (p.endsWith(path.sep)) p = path.join(p, "index.html");
+    const p = path.join(root, decodeURIComponent(u.pathname));
     if (p.startsWith(root) && fs.existsSync(p) && fs.statSync(p).isFile()) {
       res.setHeader("content-type", TYPES[path.extname(p)] || "application/octet-stream");
       return res.end(fs.readFileSync(p));
