@@ -1,5 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { ART_LEN, FIXTURES, KINDS, TEMPLATES, isFixture, isSeason, seasonAt, templateArt, type Kind } from "./templates";
+import {
+  CHARM_PAL, CHARM_RING, DRINKS, DRINK_CATS, SEED_PRICE, SHOW_MAX, cleanPerks, emptyPerks, greenhouseOpen, isDrink,
+  seasonPlantable, type Perks,
+} from "./perks";
 
 export interface Env {
   FLOWER_SHOP: DurableObjectNamespace<FlowerShopDO>;
@@ -68,6 +72,8 @@ interface Peer {
   lastPlantAt: number;
   spawnWindow: number;
   spawnCount: number;
+  charms?: string[]; // drink charms hung on their profile, shown to everyone
+  lastBuyAt?: number;
 }
 
 // Pots go anywhere on the walls or floors of the multi-story shop.
@@ -246,8 +252,11 @@ async function ownerHash(vid: string): Promise<string> {
   return Array.from(new Uint8Array(digest).slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// the floor (1 = 1F) a spot is on
+const floorAt = (y: number) => Math.floor((FLOOR_Y - y) / STORY_H) + 1;
+
 function publicPeer(p: Peer) {
-  return { sid: p.sid, name: p.name, look: p.look, x: p.x, y: p.y ?? FLOOR_Y, handle: p.handle ?? "", avatar: p.avatar ?? "", sprite: p.sprite ?? "" };
+  return { sid: p.sid, name: p.name, look: p.look, x: p.x, y: p.y ?? FLOOR_Y, handle: p.handle ?? "", avatar: p.avatar ?? "", sprite: p.sprite ?? "", charms: p.charms ?? [] };
 }
 
 export class FlowerShopDO extends DurableObject<Env> {
@@ -287,6 +296,19 @@ export class FlowerShopDO extends DurableObject<Env> {
       );
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, val INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, val TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS perks (
+        owner TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS purchases (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner TEXT NOT NULL,
+        item TEXT NOT NULL,
+        price INTEGER NOT NULL,
+        paid INTEGER NOT NULL DEFAULT 0,
+        at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS profiles (
         owner TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -380,6 +402,118 @@ export class FlowerShopDO extends DurableObject<Env> {
   }
 
   // ---------- state ----------
+
+  // ---------- perks: drinks, charms, seed packs, greenhouse access ----------
+
+  private readPerks(owner: string): Perks {
+    if (!owner) return emptyPerks();
+    const row = this.sql<{ data: string }>("SELECT data FROM perks WHERE owner = ?", owner).toArray()[0];
+    try {
+      return cleanPerks(row ? JSON.parse(row.data) : null);
+    } catch {
+      return emptyPerks();
+    }
+  }
+
+  private writePerks(owner: string, perks: Perks) {
+    this.sql(
+      "INSERT INTO perks (owner, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(owner) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+      owner, JSON.stringify(cleanPerks(perks)), Date.now()
+    );
+  }
+
+  // a guest who signs in brings what they bought in this browser to the account
+  private mergePerks(from: string, to: string) {
+    if (!from || from === to) return;
+    const row = this.sql("SELECT owner FROM perks WHERE owner = ?", from).toArray()[0];
+    if (!row) return;
+    const a = this.readPerks(from);
+    const b = this.readPerks(to);
+    const charms = { ...b.charms };
+    for (const [k, n] of Object.entries(a.charms)) charms[k] = (charms[k] || 0) + n;
+    this.writePerks(to, cleanPerks({
+      purchases: a.purchases + b.purchases,
+      seeds: [...new Set([...b.seeds, ...a.seeds])],
+      charms,
+      shown: [...b.shown, ...a.shown],
+      granted: a.granted || b.granted,
+    }));
+    this.sql("DELETE FROM perks WHERE owner = ?", from);
+    this.sql("UPDATE purchases SET owner = ? WHERE owner = ?", to, from);
+  }
+
+  // what the page needs to know about its own perks
+  private perksView(peer: Peer) {
+    const p = this.readPerks(peer.owner);
+    return { ...p, greenhouse: greenhouseOpen(p, !!peer.isOwner) };
+  }
+
+  // tell every socket of this owner (other tabs, other devices) what they have now, and everyone their charms
+  private sendPerks(owner: string, extra: Record<string, unknown> = {}, only?: WebSocket) {
+    if (!owner) return;
+    const shown = this.readPerks(owner).shown;
+    for (const s of this.ctx.getWebSockets()) {
+      const o = s.deserializeAttachment() as Peer | null;
+      if (!o || !o.ready || o.owner !== owner) continue;
+      const changedCharms = (o.charms ?? []).join() !== shown.join();
+      if (changedCharms) {
+        o.charms = shown;
+        s.serializeAttachment(o);
+        this.broadcast({ type: "peer", peer: publicPeer(o) }, s);
+      }
+      try {
+        s.send(JSON.stringify({ type: "perks", perks: this.perksView(o), ...(s === only ? extra : {}) }));
+      } catch {
+        // closing
+      }
+    }
+  }
+
+  private handleBuy(ws: WebSocket, peer: Peer, data: Record<string, unknown>) {
+    if (!peer.owner) return this.fail(ws, "owner");
+    const now = Date.now();
+    if (now - (peer.lastBuyAt ?? 0) < 500) return this.fail(ws, "slow");
+    peer.lastBuyAt = now;
+    ws.serializeAttachment(peer);
+    const item = typeof data.item === "string" ? data.item : "";
+    const [what, key] = item.split(":");
+    const perks = this.readPerks(peer.owner);
+    const wasOpen = greenhouseOpen(perks, !!peer.isOwner);
+    let price = 0;
+    let bought: Record<string, unknown>;
+    if (what === "drink" && isDrink(key)) {
+      price = DRINKS.find((d) => d.key === key)!.price;
+      const first = !perks.charms[key];
+      perks.charms[key] = (perks.charms[key] || 0) + 1;
+      // a new charm goes up on the profile straight away while there is room
+      if (first && perks.shown.length < SHOW_MAX) perks.shown.push(key);
+      bought = { kind: "drink", key, first };
+    } else if (what === "seeds" && isSeason(key)) {
+      if (perks.seeds.includes(key)) return this.fail(ws, "have");
+      price = SEED_PRICE;
+      perks.seeds.push(key);
+      bought = { kind: "seeds", key };
+    } else {
+      return this.fail(ws, "item");
+    }
+    perks.purchases += 1;
+    this.writePerks(peer.owner, perks);
+    // a receipt for each purchase; `paid` stays 0 while everything is free
+    this.sql("INSERT INTO purchases (owner, item, price, paid, at) VALUES (?, ?, ?, 0, ?)", peer.owner, item, price, now);
+    this.sendPerks(peer.owner, { bought, greenhouseNow: !wasOpen && greenhouseOpen(perks, !!peer.isOwner) }, ws);
+  }
+
+  // the owner sees which visitors in the shop can use the greenhouse, and lets people in or out
+  private sendGrants(ws: WebSocket) {
+    const list = this.ctx.getWebSockets()
+      .map((s) => s.deserializeAttachment() as Peer | null)
+      .filter((o): o is Peer => !!o && o.ready && !!o.owner)
+      .map((o) => {
+        const p = this.readPerks(o.owner);
+        return { sid: o.sid, name: o.name, granted: p.granted, bought: p.purchases > 0, owner: !!o.isOwner };
+      });
+    ws.send(JSON.stringify({ type: "grants", list }));
+  }
 
   private readPlants(): Plant[] {
     return this.sql<Record<string, SqlStorageValue>>("SELECT * FROM plants ORDER BY id ASC")
@@ -529,7 +663,14 @@ export class FlowerShopDO extends DurableObject<Env> {
       const preset = kind === "flower" ? TEMPLATES.find((t) => t.kind === "flower" && t.art === art) : undefined;
       if (kind === "flower" && !preset && !isSeason(data.season)) return this.fail(ws, "season-tag");
       const season = kind !== "flower" ? "" : preset?.season ?? String(data.season);
-      if (!seasonOk(season, spot.y, this.readConfig().house, currentSeason)) return this.fail(ws, "season");
+      const house = this.readConfig().house;
+      if (kind === "flower") {
+        const perks = this.readPerks(peer.owner);
+        // flowers on the greenhouse floor need the greenhouse open; other seasons also need their seed pack
+        if (house.greenhouse && floorAt(spot.y) === house.greenhouse && !greenhouseOpen(perks, !!peer.isOwner)) return this.fail(ws, "greenhouse");
+        if (!seasonPlantable(perks, !!peer.isOwner, season, currentSeason)) return this.fail(ws, "seeds");
+      }
+      if (!seasonOk(season, spot.y, house, currentSeason)) return this.fail(ws, "season");
       const pot = kind === "flower" && Number.isInteger(Number(data.pot)) ? Math.min(3, Math.max(0, Number(data.pot))) : 0;
       const note = cleanText(data.note, "", 24);
 
@@ -582,7 +723,10 @@ export class FlowerShopDO extends DurableObject<Env> {
       if (!mine && !peer.isOwner) return this.fail(ws, "owner");
       const spot = this.resolveSpot(data.x, data.y, plant);
       if (!spot) return this.fail(ws, "spot");
-      if (plant.kind === "flower" && !seasonOk(plant.season, spot.y, this.readConfig().house, currentSeason)) return this.fail(ws, "season");
+      const house = this.readConfig().house;
+      if (plant.kind === "flower" && house.greenhouse && floorAt(spot.y) === house.greenhouse && floorAt(plant.y) !== house.greenhouse
+        && !greenhouseOpen(this.readPerks(peer.owner), !!peer.isOwner)) return this.fail(ws, "greenhouse");
+      if (plant.kind === "flower" && !seasonOk(plant.season, spot.y, house, currentSeason)) return this.fail(ws, "season");
       this.sql("UPDATE plants SET x = ?, y = ? WHERE id = ?", spot.x, spot.y, plant.id);
       event = { kind: "relocate", actor: peer.sid, id: plant.id };
     } else if (data.type === "remove") {
@@ -679,6 +823,7 @@ export class FlowerShopDO extends DurableObject<Env> {
           // as a guest in this browser become the account's too
           peer.owner = await ownerHash("x:" + peer.xid);
           let moved = 0;
+          if (guestOwner) this.mergePerks(guestOwner, peer.owner);
           if (guestOwner) {
             moved = this.sql(
               "UPDATE plants SET owner = ?, planted_by = CASE WHEN planted_by = '路人' AND claimed_by = '' THEN ? ELSE planted_by END WHERE owner = ?",
@@ -721,6 +866,7 @@ export class FlowerShopDO extends DurableObject<Env> {
           synced = true;
         }
         clampPeer(peer, this.readConfig().house);
+        peer.charms = this.readPerks(peer.owner).shown;
         peer.ready = true;
         ws.serializeAttachment(peer);
         this.advanceGrowth();
@@ -735,6 +881,7 @@ export class FlowerShopDO extends DurableObject<Env> {
           JSON.stringify({
             type: "welcome",
             you: { ...publicPeer(peer), owner: peer.owner, synced, isOwner: !!peer.isOwner },
+            perks: this.perksView(peer),
             peers,
             state: this.readState(),
           })
@@ -820,6 +967,38 @@ export class FlowerShopDO extends DurableObject<Env> {
       case "remove":
         await this.handleAction(ws, peer, data);
         return;
+      case "buy":
+        this.handleBuy(ws, peer, data);
+        return;
+      case "charms": {
+        // choose which charms hang on your profile
+        if (!peer.owner || !Array.isArray(data.shown)) return;
+        if (Date.now() - (peer.lastBuyAt ?? 0) < 300) return this.fail(ws, "slow");
+        peer.lastBuyAt = Date.now();
+        ws.serializeAttachment(peer);
+        const perks = this.readPerks(peer.owner);
+        perks.shown = data.shown.slice(0, 20) as string[];
+        this.writePerks(peer.owner, perks);
+        this.sendPerks(peer.owner);
+        return;
+      }
+      case "grants":
+        if (!peer.isOwner) return this.fail(ws, "owner");
+        this.sendGrants(ws);
+        return;
+      case "grant": {
+        if (!peer.isOwner) return this.fail(ws, "owner");
+        const target = this.ctx.getWebSockets()
+          .map((s) => s.deserializeAttachment() as Peer | null)
+          .find((o) => !!o && o.ready && o.sid === data.sid && !!o.owner);
+        if (!target) return this.fail(ws, "gone");
+        const perks = this.readPerks(target.owner);
+        perks.granted = !!data.on;
+        this.writePerks(target.owner, perks);
+        this.sendPerks(target.owner);
+        this.sendGrants(ws);
+        return;
+      }
       case "config": {
         if (!peer.isOwner) return this.fail(ws, "owner");
         const config = cleanConfig(data.config);
@@ -1027,6 +1206,12 @@ export default {
 
     if (url.pathname === "/api/templates") {
       return Response.json(TEMPLATES, { headers: { "Cache-Control": "public, max-age=300" } });
+    }
+    if (url.pathname === "/api/drinks") {
+      return Response.json(
+        { cats: DRINK_CATS, pal: CHARM_PAL, ring: CHARM_RING, drinks: DRINKS, seedPrice: SEED_PRICE, showMax: SHOW_MAX },
+        { headers: { "Cache-Control": "public, max-age=300" } }
+      );
     }
     if (url.pathname === "/api/me") {
       return Response.json(
