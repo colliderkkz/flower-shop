@@ -1,3 +1,4 @@
+import { initFeed, handleFeed } from "./feed";
 import { DurableObject } from "cloudflare:workers";
 import { ART_LEN, FIXTURES, KINDS, TEMPLATES, isFixture, isSeason, seasonAt, templateArt, type Kind } from "./templates";
 import {
@@ -264,6 +265,7 @@ export class FlowerShopDO extends DurableObject<Env> {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.initSchema();
+      initFeed(this.ctx.storage.sql);
     });
   }
 
@@ -814,9 +816,21 @@ export class FlowerShopDO extends DurableObject<Env> {
     if (!peer) return;
 
     switch (data.type) {
+      case "feed": {
+        if (!peer.ready || typeof data.req !== "string" || data.req.length > 64) return;
+        try {
+          const result = this.ctx.storage.transactionSync(() =>
+            handleFeed(this.ctx.storage.sql, peer, data, () => this.readPlants()));
+          ws.send(JSON.stringify({ type: "feed-result", req: data.req, ...result }));
+          if (data.op !== "list") this.broadcast({ type: "feed-update", op: data.op }, ws);
+        } catch (error) {
+          ws.send(JSON.stringify({ type: "feed-result", req: data.req, error: error instanceof Error ? error.message : "操作失败" }));
+        }
+        return;
+      }
       case "hello": {
         const guestOwner =
-          typeof data.vid === "string" && data.vid.length >= 8 && data.vid.length <= 64 ? await ownerHash(data.vid) : "";
+          typeof data.vid === "string" && !data.vid.startsWith("x:") && data.vid.length >= 8 && data.vid.length <= 64 ? await ownerHash(data.vid) : "";
         peer.owner = guestOwner;
         if (peer.xid) {
           // signed in: pots follow the X account across devices, and pots planted

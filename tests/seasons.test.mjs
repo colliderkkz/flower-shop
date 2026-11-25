@@ -62,6 +62,11 @@ async function connect(mf, owner = false) {
   let lastAction = 0, lastPlant = 0;
   return {
     ws, welcome,
+    async feed(op, fields = {}) {
+      const req = fields.req ?? crypto.randomUUID();
+      ws.send(JSON.stringify({type: "feed", op, ...fields, req}));
+      return wait(m => m.type === "feed-result" && m.req === req);
+    },
     async config(config) {
       messages.length = 0;
       ws.send(JSON.stringify({ type: "config", config }));
@@ -90,7 +95,7 @@ test("greenhouse rules hold over the real worker's WebSocket protocol", { timeou
   let mf;
   const clients = [];
   try {
-    execFileSync(resolve("node_modules/.bin/wrangler"), ["deploy", "--dry-run", "--outdir", dir], { stdio: "pipe" });
+    execFileSync(process.execPath, [resolve("node_modules/wrangler/bin/wrangler.js"), "deploy", "--dry-run", "--outdir", dir], { stdio: "pipe" });
     const code = await readFile(join(dir, "index.js"), "utf8");
     const options = {
       name: "season-tests", modules: true, modulesRoot: dir, script: code,
@@ -112,6 +117,30 @@ test("greenhouse rules hold over the real worker's WebSocket protocol", { timeou
     assert.equal((await configure({ ...house, greenhouse: 99 })).state.config.house.greenhouse, 8);
     assert.equal((await configure(house)).state.config.house.greenhouse, 3);
     assert.equal((await guest.config({ house })).code, "owner");
+
+    const starter = original.find((p) => p.kind === "flower" && p.status === "bloom");
+    // Exercise feed ownership on the same signed-in and guest sockets as the live shop.
+    const message = { text: "测试分享", plant: starter.id, req: crypto.randomUUID() };
+    assert.equal((await owner.feed("post", message)).error, undefined);
+    assert.equal((await owner.feed("post", message)).error, undefined);
+    const shared = (await guest.feed("list")).posts;
+    assert.equal(shared.length, 1);
+    const post = shared[0];
+    assert.equal(post.author.handle, "testkeeper");
+    assert.equal(post.flower.id, starter.id);
+    assert.ok((await guest.feed("delete", {id: post.id})).error);
+    assert.equal((await guest.feed("reply", {id: post.id, text: "开花啦"})).error, undefined);
+    await guest.feed("like", {id: post.id, on: true});
+    await guest.feed("like", {id: post.id, on: true});
+    const mine = (await owner.feed("list", {mine: true})).posts[0];
+    assert.equal(mine.likes, 1);
+    assert.equal(mine.replies[0].text, "开花啦");
+    assert.equal((await guest.feed("list", {mine: true})).posts.length, 0);
+    await owner.feed("delete", {id: post.id});
+    assert.equal((await guest.feed("list")).posts.length, 0);
+    assert.equal((await guest.action({ type: "claim", id: starter.id })).type, "state");
+    const moved = await guest.action({ type: "relocate", id: starter.id, x: 445, y: 32 });
+    assert.equal(moved.code, "greenhouse");
 
     const current = seasonAt(Date.now());
     const on = flowers.find((t) => t.season === current);
