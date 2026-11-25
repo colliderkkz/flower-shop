@@ -1,5 +1,7 @@
 # Flower Feed —— 技术方案（待确认）
 
+> 历史文档（2026-11-26 补注）：Flower Feed 已经实现，实现方式和本方案有出入。当前的实现见 `src/feed.ts`、`public/feed.js` 和 [architecture.md](architecture.md)。
+
 目标：在不重构现有后端的前提下，把 Flower Feed 加进同一个 `FlowerShopDO`。玩家动态、回复、点赞、举报都落在 DO 的 SQLite 里，和花铺世界同一个一致性边界；**不进入** `readState()` 的全量 JSON，也不触发花铺 state 广播。
 
 ## 1. 身份：现在能保证什么，不能保证什么
