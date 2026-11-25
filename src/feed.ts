@@ -1,8 +1,10 @@
 import { TEMPLATES } from "./templates";
+import { cleanAv } from "./avatars";
 
 type Identity = {owner: string; name: string; handle?: string; isOwner?: boolean};
 type Flower = {id: number; art: string; kind: string; status: string; pot: number; plantedBy: string; y: number};
 type Row = {id: number; author: string; name: string; handle: string; av: string; at: number; body: string; flower: string; parent: number};
+
 
 export function initFeed(sql: SqlStorage) {
   sql.exec(`CREATE TABLE IF NOT EXISTS feed_items (
@@ -13,22 +15,29 @@ export function initFeed(sql: SqlStorage) {
     CREATE INDEX IF NOT EXISTS feed_parent ON feed_items(parent,id);
     CREATE INDEX IF NOT EXISTS feed_author ON feed_items(author,at);
     CREATE TABLE IF NOT EXISTS feed_votes (post INTEGER, actor TEXT, PRIMARY KEY(post,actor));
-    CREATE TABLE IF NOT EXISTS feed_flags (post INTEGER, actor TEXT, PRIMARY KEY(post,actor));`);
+    CREATE TABLE IF NOT EXISTS feed_flags (post INTEGER, actor TEXT, PRIMARY KEY(post,actor));
+    CREATE TABLE IF NOT EXISTS feed_avatars (owner TEXT PRIMARY KEY, av TEXT NOT NULL, at INTEGER NOT NULL);`);
 }
 
-export function handleFeed(sql: SqlStorage, who: Identity, data: Record<string, unknown>, plants: () => Flower[]) {
+// shownOf(owner): the drink charms that player hangs on their profile (perks.shown)
+export function handleFeed(sql: SqlStorage, who: Identity, data: Record<string, unknown>, plants: () => Flower[],
+  shownOf: (owner: string) => string[] = () => []) {
   const owner = who.owner;
   const op = data.op;
   const id = Number(data.id) || 0;
   if (!owner) throw Error("请重新连接花铺");
+  // the avatar someone chose most recently wins over the one saved with an older post
+  const avatars = new Map<string, string>();
+  const avatarOf = (author: string, fallback: string) => {
+    if (!avatars.has(author)) avatars.set(author, sql.exec<{av: string}>("SELECT av FROM feed_avatars WHERE owner=?", author).toArray()[0]?.av ?? "");
+    return avatars.get(author) || fallback;
+  };
   function item(row: Row) {
     return {id: row.id, at: row.at, text: row.body, author: {id: row.author === owner ? "me" : "#" + row.author.slice(-6),
-      name: row.name, handle: row.handle, av: row.av}};
+      name: row.name, handle: row.handle, av: avatarOf(row.author, row.av)}};
   }
-  if (op === "list") {
-    const before = Number(data.before) || Number.MAX_SAFE_INTEGER;
-    const mine = data.mine === true ? owner : "";
-    const selected = sql.exec<Row>("SELECT * FROM feed_items WHERE parent=0 AND id<? AND (?='' OR author=?) ORDER BY id DESC LIMIT 21", before, mine, mine).toArray();
+  function postsBy(author: string, before: number) {
+    const selected = sql.exec<Row>("SELECT * FROM feed_items WHERE parent=0 AND id<? AND (?='' OR author=?) ORDER BY id DESC LIMIT 21", before, author, author).toArray();
     const posts = selected.slice(0,20).map(row => {
       const votes = sql.exec("SELECT COUNT(*) AS n, COUNT(CASE WHEN actor=? THEN 1 END) AS mine FROM feed_votes WHERE post=?",owner,row.id).one();
       const replies = sql.exec<Row>("SELECT * FROM feed_items WHERE parent=? ORDER BY id",row.id).toArray().map(item);
@@ -37,6 +46,32 @@ export function handleFeed(sql: SqlStorage, who: Identity, data: Record<string, 
         liked:!!votes.mine, likes:votes.n, replies};
     });
     return {posts, more:selected.length > 20};
+  }
+  if (op === "list") {
+    const before = Number(data.before) || Number.MAX_SAFE_INTEGER;
+    return postsBy(data.mine === true ? owner : "", before);
+  }
+  if (op === "profile") {
+    // whose: the author of a post or reply (data.of), or me. Authors are never exposed beyond their short tag.
+    const of = Number(data.of) || 0;
+    const row = of ? sql.exec<Row>("SELECT * FROM feed_items WHERE id=?", of).toArray()[0] : null;
+    if (of && !row) throw Error("这位玩家的动态已不存在");
+    const author = row ? row.author : owner;
+    const latest = sql.exec<Row>("SELECT * FROM feed_items WHERE author=? ORDER BY id DESC LIMIT 1", author).toArray()[0];
+    const before = Number(data.before) || Number.MAX_SAFE_INTEGER;
+    const self = author === owner;
+    return {profile: {
+      author: {id: self ? "me" : "#" + author.slice(-6), name: self ? who.name : latest?.name ?? "路人",
+        handle: self ? who.handle || "" : latest?.handle ?? "", av: avatarOf(author, latest?.av ?? "")},
+      charms: shownOf(author),
+      links: [], // friend links: shown as an empty section until players can add them
+    }, ...postsBy(author, before)};
+  }
+  if (op === "avatar") {
+    const av = cleanAv(data.av);
+    if (!av) throw Error("这个头像用不了，换一个试试");
+    sql.exec("INSERT INTO feed_avatars(owner,av,at) VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET av=excluded.av, at=excluded.at", owner, av, Date.now());
+    return {av};
   }
   const target = id ? sql.exec<Row>("SELECT * FROM feed_items WHERE id=? AND parent=0",id).toArray()[0] : null;
   if (op !== "post" && !target) throw Error("这条动态已不存在");
@@ -59,7 +94,7 @@ export function handleFeed(sql: SqlStorage, who: Identity, data: Record<string, 
       flower = {id:p.id, name:t?.name || "手绘花", rare:t?.rare || 1, art:p.art, pot:p.pot, status:p.status, by:p.plantedBy, floor:Math.floor((172-p.y)/70)+1};
     }
     if (!text && !flower) throw Error("请写点内容");
-    const av = typeof data.av === "string" && /^(bud|leaf|bee|chick|cloud|snail|bug|shroom)$/.test(data.av) ? data.av : "leaf";
+    const av = cleanAv(data.av) || avatarOf(owner, "") || "leaf";
     sql.exec("INSERT INTO feed_items(parent,author,name,handle,av,at,body,flower,nonce) VALUES(?,?,?,?,?,?,?,?,?)",
       parent,owner,who.name,who.handle || "",av,now,text,flower ? JSON.stringify(flower) : "",data.req);
   } else if (op === "like") {
