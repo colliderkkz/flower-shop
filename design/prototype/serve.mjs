@@ -44,7 +44,7 @@ const MOCK_JS = () => `window.__MOCK_STATE__ = ${JSON.stringify(mockState())};
     send(raw) {
       const m = JSON.parse(raw);
       if (m.type !== "hello") return;
-      const msg = { type: "welcome", you: { sid: "me000001", name: m.name, look: m.look, x: 60, y: 172, owner: "abc", synced: false, isOwner: false },
+      const msg = { type: "welcome", you: { sid: "me000001", name: m.name, look: m.look, x: 60, y: 172, owner: "abc", synced: false, isOwner: /[?&]owner=1/.test(location.search) },
         peers: [{ sid: "p1", name: "小葵", look: [1, 3, 1], x: 180, y: 172 }, { sid: "p2", name: "momo", look: [4, 5, 2], x: 210, y: 102 }, { sid: "p3", name: "夜猫子", look: [7, 6, 0], x: 240, y: 32 }],
         state: window.__MOCK_STATE__ };
       setTimeout(() => this.onmessage && this.onmessage({ data: JSON.stringify(msg) }), 5);

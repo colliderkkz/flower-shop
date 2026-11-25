@@ -497,3 +497,74 @@ html.feed-open .feed-peek { display: none; }
   .feed-peek .rows, .feed-peek .open-all { display: none; }
   .feed-peek .pw-title { height: 30px; }
 }
+
+/* ---------------------------------------------------------------
+   Profiles: name card, posts, and drink charms hanging from a rail
+   --------------------------------------------------------------- */
+.avatar.who, .name.who { cursor: var(--cur-hand) !important; }
+.name.who:hover { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
+.avatar.who:focus-visible, .name.who:focus-visible { outline: 2px dashed var(--sun-lo); outline-offset: 2px; }
+.prof-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 2px solid var(--paper-3); font: 12px/16px var(--font-px); }
+.prof-card { position: relative; padding: 0 12px 12px; }
+.prof-h { padding: 8px 12px 4px; font: 12px/16px var(--font-px); color: var(--muted); border-top: 2px dashed var(--paper-3); }
+
+/* the stage: a sky-ish wall with a wooden rail; charms hang below it */
+.charm-stage {
+  position: relative; height: 128px; margin: 0 -12px; overflow: hidden;
+  background:
+    radial-gradient(circle at 18% 70%, rgba(255, 255, 255, 0.55) 0 10px, transparent 11px),
+    radial-gradient(circle at 80% 40%, rgba(255, 255, 255, 0.5) 0 8px, transparent 9px),
+    linear-gradient(180deg, #d9ecff 0, #eaf5ff 70%, var(--paper) 100%);
+  touch-action: pan-y;
+}
+html.night .charm-stage { background: linear-gradient(180deg, #1d2450 0, #262c58 80%, var(--paper) 100%); }
+.charm-rail { position: absolute; left: 10px; right: 10px; top: 10px; height: 6px; background: #b07a46; box-shadow: inset 0 2px 0 #d4a373, inset 0 -2px 0 #7a4a26, 0 0 0 2px #26221e, 0 4px 0 2px rgba(43, 37, 48, 0.18); z-index: 2; }
+.charm-rail i { position: absolute; top: -4px; width: 6px; height: 14px; background: #7a4a26; box-shadow: 0 0 0 2px #26221e; }
+.charm-rail i:first-child { left: -2px; }
+.charm-rail i:last-child { right: -2px; }
+.charm-empty { position: absolute; left: 0; right: 0; top: 48px; margin: 0; text-align: center; font: 12px/18px var(--font-px); color: var(--ink-2); }
+
+.charm { position: absolute; top: 14px; width: 0; z-index: 1; animation: charm-drop 520ms cubic-bezier(0.3, 1.5, 0.5, 1) both; animation-delay: var(--d, 0ms); }
+.charm-swing { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.charm-str { position: absolute; left: -1px; top: 0; width: 2px; background: #26221e; }
+.charm-str::after { content: ""; position: absolute; left: -2px; bottom: -2px; width: 6px; height: 4px; background: #e0a21a; box-shadow: 0 0 0 1px #26221e; } /* the little clasp */
+.charm-body {
+  position: absolute; left: -18px; width: 36px; padding: 0; border: 0; background: none; line-height: 0;
+  transform-origin: 18px 0; will-change: transform; filter: drop-shadow(2px 3px 0 rgba(43, 37, 48, 0.22));
+  --px-ink: #26221e;
+}
+.charm-swing .charm-body { top: calc(var(--len, 0px)); }
+.charm-body .px { display: block; }
+.charm-body:focus-visible { outline: 2px dashed var(--sun-lo); outline-offset: 2px; }
+.charm-tip {
+  position: absolute; left: 0; top: 4px; transform: translateX(-50%); padding: 2px 6px; white-space: nowrap; z-index: 3;
+  font: 12px/14px var(--font-px); background: var(--paper); color: var(--ink); box-shadow: 0 0 0 2px var(--ink), 2px 2px 0 2px var(--shadow);
+  opacity: 0; pointer-events: none; transition: opacity 120ms steps(2);
+}
+.charm.tip .charm-tip, .charm:hover .charm-tip { opacity: 1; }
+@keyframes charm-drop { from { transform: translateY(-46px); } to { transform: none; } }
+
+.prof-id { position: relative; display: flex; align-items: flex-end; gap: 10px; margin-top: -20px; z-index: 2; }
+.prof-id > .avatar { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--paper); }
+.prof-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; font: 12px/16px var(--font-px); padding-bottom: 2px; }
+.prof-name > b { font-weight: normal; font-size: 16px; color: var(--ink); }
+.prof-name .uid { color: var(--muted); }
+.prof-stats { flex-basis: 100%; display: flex; gap: 12px; color: var(--muted); }
+.prof-stats b { font-weight: normal; color: var(--ink); margin-right: 3px; }
+.prof-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.charm-pick { margin-top: 8px; padding: 8px; background: var(--paper-2); box-shadow: inset 0 0 0 2px var(--paper-3); font: 12px/16px var(--font-px); }
+.charm-pick[hidden] { display: none; }
+.charm-pick p { margin: 0 0 6px; }
+.charm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.charm-grid .cg {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; border: 0;
+  background: var(--paper); color: var(--ink); font: 12px/14px var(--font-px); box-shadow: inset 0 0 0 2px var(--paper-3); --px-ink: #26221e;
+}
+.charm-grid .cg small { color: var(--muted); }
+.charm-grid .cg[aria-pressed="true"] { background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); }
+.charm-grid .cg[aria-pressed="true"]::after { content: "挂着"; position: absolute; right: 2px; top: 2px; padding: 0 2px; font-size: 10px; line-height: 12px; background: var(--sun-lo); color: #fff; }
+.charm-grid .cg .px { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .charm { animation: none; }
+}

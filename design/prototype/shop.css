@@ -388,3 +388,51 @@ html.night .bubble { border-image-source: var(--fr-plate-night); }
 @media (max-width: 720px) {
   #shell::after { bottom: -58px; height: calc(64 * var(--px) + 58px); }
 }
+
+/* ---------------------------------------------------------------
+   The counter café: drinks (each with a charm) and seed packs
+   --------------------------------------------------------------- */
+#editor[data-for="cafe"] { width: 340px; }
+.cafe-tabs { flex-wrap: wrap; }
+.cafe-sub { margin: 0 0 8px; line-height: 16px; }
+.cafe-list { display: flex; flex-direction: column; gap: 6px; }
+.cafe-item {
+  display: grid; grid-template-columns: 44px 1fr auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 2px; align-items: center;
+  padding: 6px 8px; background: var(--paper-2); box-shadow: inset 0 0 0 2px var(--paper-3);
+}
+.cafe-item .ci-art { grid-row: span 2; display: grid; place-items: end center; width: 44px; height: 52px; background: #fff3d6; box-shadow: inset 0 0 0 2px var(--ink); padding-bottom: 4px; }
+.cafe-item.seed .ci-art { background: #e3efd8; }
+.cafe-item .ci-art canvas { width: 22px; height: 44px; image-rendering: pixelated; }
+.cafe-item .ci-art .px { display: block; }
+.cafe-item .ci-art.drop .px { animation: charm-hop 520ms steps(6); }
+.cafe-item .ci-name { color: var(--ink); }
+.cafe-item .ci-desc { grid-column: 2; line-height: 14px; }
+.cafe-item .ci-tag { grid-column: 3; grid-row: 1; justify-self: end; padding: 0 4px; font-size: 12px; line-height: 16px; background: var(--sun-hi); color: var(--sun-deep); box-shadow: inset 0 0 0 1px var(--sun-lo); white-space: nowrap; }
+.cafe-item .ci-tag.got { background: var(--sage-hi); color: var(--sage-deep); box-shadow: inset 0 0 0 1px var(--sage-lo); }
+.cafe-item .ci-buy { grid-column: 3; grid-row: 2; min-height: 26px; padding: 0 8px; white-space: nowrap; }
+.cafe-item.seed .ci-tag { grid-row: span 2; align-self: center; }
+.cafe-item .ci-buy s { color: var(--muted); margin-right: 2px; }
+.cafe-note { display: flex; gap: 8px; align-items: center; min-height: 0; margin-top: 8px; line-height: 16px; }
+.cafe-note:empty { display: none; }
+.cafe-note { padding: 6px 8px; background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); animation: charm-hop 400ms steps(4); }
+.cafe-note b { color: var(--sage-deep); font-weight: normal; }
+.cafe-note .cn-charm .px { display: block; }
+.cafe-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.cafe-gh { flex: 1; display: flex; align-items: center; gap: 4px; color: var(--muted); line-height: 16px; }
+.cafe-gh.open { color: var(--sage-deep); }
+.cafe-gh .px { flex: 0 0 auto; }
+html.night .cafe-item .ci-art, html.night .cafe-item .ci-tag { --px-ink: #2b2530; }
+@keyframes charm-hop { 0% { transform: translateY(0); } 30% { transform: translateY(-6px); } 60% { transform: translateY(0); } 80% { transform: translateY(-2px); } 100% { transform: none; } }
+
+/* the seed deck: other seasons are locked until you have the greenhouse and that season's seeds */
+.deck-lock { display: grid; grid-template-columns: auto 1fr; gap: 4px 6px; align-items: start; margin-bottom: 6px; padding: 6px; background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); line-height: 16px; color: var(--ink); }
+.deck-lock .dl-ico .px { display: block; margin-top: 2px; }
+.deck-lock .tog { grid-column: 1 / -1; justify-self: start; }
+.deck.locked .card:not(.back) { filter: grayscale(0.8); opacity: 0.55; }
+.deck-tabs .tog.locked:not(.on)::before, .season-tags .tog.locked::before { content: "🔒"; font-size: 9px; margin-right: 1px; filter: grayscale(1); }
+.floors .fl.locked span:nth-child(2) { display: inline-flex; align-items: center; gap: 2px; }
+.floors .fl.locked span:nth-child(2) .px { opacity: 0.8; }
+
+/* owner panel: greenhouse passes */
+.own-gh { margin-bottom: 10px; line-height: 16px; }
+.own-gh-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

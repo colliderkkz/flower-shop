@@ -67,6 +67,12 @@ async function connect(mf, owner = false) {
       ws.send(JSON.stringify({ type: "config", config }));
       return wait((m) => m.type === "state" || m.type === "error");
     },
+    // send anything and wait for the first reply that matches
+    async request(data, predicate) {
+      messages.length = 0;
+      ws.send(JSON.stringify(data));
+      return wait(predicate);
+    },
     async action(data) {
       await delay(Math.max(0, 650 - (Date.now() - lastAction), data.type === "plant" ? 4050 - (Date.now() - lastPlant) : 0));
       messages.length = 0;
@@ -111,8 +117,17 @@ test("greenhouse rules hold over the real worker's WebSocket protocol", { timeou
     const on = flowers.find((t) => t.season === current);
     const off = flowers.find((t) => t.season !== current);
     const plant = (client, art, x, y, extra = {}) => client.action({ type: "plant", kind: "flower", art, x, y, ...extra });
-    assert.equal((await plant(guest, off.art, 350, 172)).code, "season");
+    // a guest who never bought anything: other seasons need seeds, and the greenhouse is closed
+    assert.equal((await plant(guest, off.art, 350, 172)).code, "seeds");
     assert.equal((await plant(owner, off.art, 350, 172)).code, "season");
+    assert.equal((await plant(guest, off.art, 350, 32)).code, "greenhouse");
+    assert.equal((await plant(guest, on.art, 350, 32)).code, "greenhouse");
+    const bought = await guest.request({ type: "buy", item: `seeds:${off.season}` }, (m) => m.type === "perks" || m.type === "error");
+    assert.equal(bought.type, "perks");
+    assert.deepEqual(bought.perks.seeds, [off.season]);
+    assert.equal(bought.perks.greenhouse, true);
+    assert.equal(bought.greenhouseNow, true);
+    assert.equal((await plant(guest, off.art, 350, 172)).code, "season");
     const grown = await plant(guest, off.art, 350, 32);
     assert.equal(grown.type, "state");
     const offId = grown.event.id;
@@ -142,7 +157,7 @@ test("greenhouse rules hold over the real worker's WebSocket protocol", { timeou
     assert.equal(state.config.house.greenhouse, 8);
     for (const p of original) assert.ok(state.plants.some((q) => q.id === p.id && q.art === p.art && q.deco === p.deco));
   } finally {
-    for (const c of clients) c.ws.close();
+    for (const c of clients) { try { c.ws.close(); } catch {} }
     if (mf) await mf.dispose();
     await rm(dir, { recursive: true, force: true });
   }

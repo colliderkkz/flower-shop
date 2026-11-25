@@ -37,7 +37,17 @@ In-season flowers can be planted in any room. Out-of-season flowers can only be 
 
 The calendar uses the browser's local month, with the same Northern Hemisphere season names for every visitor. Plant and relocate messages include timezoneOffset (JavaScript getTimezoneOffset, minutes west of UTC); the server uses its own clock with that offset, defaults to UTC for old clients, derives preset tags from their art, and requires a valid season tag for custom flowers. Guests and owners follow the same seasonal placement rules.
 
-## Windows and local time
+## The counter café, charms, and seed packs
+
+Click the menu board on the front of the 1F counter to open 花铺柜台. It sells eight drinks in three categories (咖啡 coffee, 牛奶 milk, 茶饮 tea) and a seed pack for each season. Each drink comes with a matching pixel charm. While the café is in trial operation, everything is free: prices in 花币 (shop coins) are shown crossed out. Every purchase is still recorded with its price in the `purchases` table (with `paid = 0`), so payment can be added later.
+
+- **Charms:** a newly bought charm is hung straight away while fewer than five are up. The 我的挂件 tab chooses which ones to hang (up to five). Hung charms swing under your name tag when someone points at you, and are sent with every visitor (`charms` on each peer) for the Flower Feed profile.
+- **Seeds:** only the current season's flowers are free. Planting a flower from another season, preset or hand-drawn with that 花期, needs that season's seed pack and an open greenhouse.
+- **Greenhouse access:** the greenhouse opens for a visitor after any purchase at the counter, or when the owner gives them a pass under 温室通行证 in the owner panel (visitors who are in the shop at the time). Flowers can't be planted on the greenhouse floor, or moved onto it from another floor, until it is open for you. The owner is never locked out and doesn't need seed packs.
+
+Perks live on the server, per visitor (`owner`): the guest id of a browser, or the X account. Signing in with X carries a guest's purchases over to the account. The drink names, prices and charm art are in `src/perks.ts` and are served to the page at `/api/drinks`.
+
+
 
 The window view follows the browser's local clock: daylight, dawn and sunset colours, the sun moving across the sky, and stars and the current moon phase at night. Seasonal scenery includes spring petals, summer fireflies at night, autumn leaves and winter snow. These are illustrated seasonal effects, not a live weather feed. Sunrise and sunset use an approximate seasonal daylight curve for 35°N; no location permission is needed. Toggling indoor night mode does not change the window's clock.
 

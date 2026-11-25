@@ -125,10 +125,13 @@
       w.removeAttribute("data-art");
     });
   }
+  // an avatar that opens its owner's profile
+  const whoAv = (a, size) => PX.avatar(a.id === ME.id ? st.myAv : a.av, size)
+    .replace('class="avatar"', `class="avatar who" data-who="${esc(a.id)}" role="button" tabindex="0" aria-label="看看 ${esc(a.id === ME.id ? ME.name : a.name)} 的主页"`);
   function replyHtml(r) {
     const mine = r.author.id === ME.id;
-    return `<div class="reply ${mine ? "mine" : ""}">${PX.avatar(mine ? st.myAv : r.author.av, 20)}
-      <div class="bub"><div class="post-head"><span class="name">${esc(mine ? ME.name : r.author.name)}</span><time>${ago(r.at)}</time></div>
+    return `<div class="reply ${mine ? "mine" : ""}">${whoAv(r.author, 20)}
+      <div class="bub"><div class="post-head"><span class="name who" data-who="${esc(r.author.id)}">${esc(mine ? ME.name : r.author.name)}</span><time>${ago(r.at)}</time></div>
       <div class="post-body">${esc(r.text)}</div></div></div>`;
   }
   function postHtml(p) {
@@ -141,8 +144,8 @@
     }
     const mine = p.author.id === ME.id;
     return `<article class="post" data-id="${p.id}">
-      ${PX.avatar(mine ? st.myAv : p.author.av, 32)}
-      <div class="post-head"><span class="name">${esc(mine ? ME.name : p.author.name)}</span><span class="uid">${uid(p.author)}</span>${mine ? `<span class="chip sage">我</span>` : ""}<time datetime="${new Date(p.at).toISOString()}">${ago(p.at)}</time></div>
+      ${whoAv(p.author, 32)}
+      <div class="post-head"><span class="name who" data-who="${esc(p.author.id)}">${esc(mine ? ME.name : p.author.name)}</span><span class="uid">${uid(p.author)}</span>${mine ? `<span class="chip sage">我</span>` : ""}<time datetime="${new Date(p.at).toISOString()}">${ago(p.at)}</time></div>
       <div>
         <div class="post-body">${esc(p.text)}</div>
         ${p.flower ? flowerCard(p.flower) : ""}
@@ -171,6 +174,11 @@
     </div>`;
   }
   function listHtml() {
+    if (st.view) {
+      const mine = st.posts.filter((p) => p.kind === "user" && p.author.id === st.view.who);
+      return mine.length ? mine.map(postHtml).join("") + `<div class="end">— 到底啦 —</div>`
+        : `<div class="end">— ${st.view.who === ME.id ? "你" : "TA"}还没有发过动态 —</div>`;
+    }
     const items = st.posts.filter((p) => st.tab === "all" || (st.tab === "sys" ? p.kind === "sys" : p.kind === "user" && p.author.id === ME.id && params.get("empty") !== "mine"));
     if (st.tab === "mine" && params.get("mine") === "empty") return emptyHtml();
     if (!items.length) return emptyHtml();
@@ -181,6 +189,8 @@
   }
 
   function renderShell() {
+    if (st.view) return renderProfile();
+    stopCharms();
     feedEl.innerHTML = `
       <div class="pw-title"><span class="pw-badge">${PX.icon("feed", 18)}</span><span class="pw-name">Flower Feed</span><span class="pw-sub">花铺动态</span><span class="pw-seam"></span>
         <span class="pw-keys"><button class="pw-key" data-act="fold" aria-label="收起" aria-expanded="true">${PX.icon("fold", 12)}</button><button class="pw-key" data-act="close" aria-label="关闭 Flower Feed">${PX.icon("close", 12)}</button></span></div>
@@ -195,7 +205,7 @@
         </div>
         <span class="live"><i></i>LIVE</span>
       </div>
-      <div class="feed-prompt">${PX.avatar(st.myAv, 24)}<button class="fake-input" data-act="compose"><span class="caret"></span>今天花铺里发生了什么？</button>
+      <div class="feed-prompt">${whoAv(ME, 24)}<button class="fake-input" data-act="compose"><span class="caret"></span>今天花铺里发生了什么？</button>
         <button class="pb sage sq" data-act="compose" aria-label="发布动态">${PX.icon("post", 12)}</button></div>
       <div class="feed-scroll" tabindex="-1">
         <div class="feed-new" hidden><button class="pb sun sm" data-act="show-new">${PX.icon("sprout", 12)}<span></span></button></div>
@@ -262,8 +272,9 @@
   const floorsEl = $("#floors");
   function renderFloors() {
     const fl = window.__shop.floors().slice().reverse();
-    floorsEl.innerHTML = `<div class="cap">楼层导览</div>` + fl.map((f) => `<button class="fl ${f.key === "green" ? "gh" : ""}" data-k="${f.k}" aria-label="${f.k + 1} 楼 ${f.name}，${f.count} 盆花">
-      <span class="n">${f.k + 1}F</span><span>${f.name}</span><span class="c">${f.count ? PX.icon("sprout", 12) + f.count : ""}</span></button>`).join("");
+    const ghLocked = !window.__shop.greenhouseOpen();
+    floorsEl.innerHTML = `<div class="cap">楼层导览</div>` + fl.map((f) => { const lock = f.key === "green" && ghLocked; return `<button class="fl ${f.key === "green" ? "gh" : ""} ${lock ? "locked" : ""}" data-k="${f.k}" aria-label="${f.k + 1} 楼 ${f.name}${lock ? "（未开放）" : ""}，${f.count} 盆花" ${lock ? 'title="在一楼柜台任意消费一次就能解锁温室"' : ""}>
+      <span class="n">${f.k + 1}F</span><span>${f.name}${lock ? PX.icon("key", 12) : ""}</span><span class="c">${f.count ? PX.icon("sprout", 12) + f.count : ""}</span></button>`; }).join("");
     syncFloor();
   }
   function syncFloor() {
@@ -278,6 +289,169 @@
     $(".wrap").scrollBy({ top: window.__shop.floorClientY(Number(b.dataset.k)) - innerHeight / 2, behavior: reduced ? "auto" : "smooth" });
   });
   $(".wrap").addEventListener("scroll", () => requestAnimationFrame(syncFloor), { passive: true });
+
+  // ---------- profiles: who someone is, their posts, and the drink charms they hang up ----------
+  const PK = window.Perks;
+  const hashOf = (id) => [...String(id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 11);
+  function authorOf(id) {
+    if (id === ME.id) return { ...ME, av: st.myAv };
+    for (const p of st.posts) {
+      if (p.kind === "user" && p.author.id === id) return p.author;
+      for (const r of p.replies || []) if (r.author.id === id) return r.author;
+    }
+    return { id, name: "路人", av: "bud" };
+  }
+  // mock: other visitors' charms are picked from their id; mine are what I bought at the counter
+  function charmsOf(id) {
+    if (!PK) return [];
+    if (id === ME.id) return PK.shown().map(PK.drink);
+    const h = hashOf(id);
+    const n = h % 5;
+    const all = PK.DRINKS;
+    return Array.from({ length: n }, (_, i) => all[(h + i * 3) % all.length]).filter((d, i, a) => a.indexOf(d) === i);
+  }
+  const STR = [22, 36, 28, 42, 30]; // string lengths, so the charms hang at different heights
+  function stageHtml(id) {
+    const list = charmsOf(id);
+    const mine = id === ME.id;
+    if (!list.length) {
+      return `<div class="charm-rail" aria-hidden="true"><i></i><i></i></div>
+        <p class="charm-empty">${mine ? `还没有挂件 · 在一楼柜台买杯喝的，就会送一个` : "TA 还没有挂上挂件"}</p>`;
+    }
+    return `<div class="charm-rail" aria-hidden="true"><i></i><i></i></div>` + list.map((d, i) => {
+      const L = STR[i % STR.length];
+      return `<div class="charm" data-k="${d.key}" data-len="${L}" style="left:${((i + 1) / (list.length + 1)) * 100}%;--d:${i * 70}ms">
+        <div class="charm-swing" style="--len:${L - 2}px"><i class="charm-str" style="height:${L}px"></i>
+          <button class="charm-body" type="button" aria-label="${esc(d.name)} 挂件">${PX.art(d.rows, 36)}</button></div>
+        <span class="charm-tip">${esc(d.name)}</span></div>`;
+    }).join("");
+  }
+  function pickHtml() {
+    if (!PK) return "";
+    const got = PK.charms();
+    const shown = PK.shown();
+    if (!got.length) return `<p class="muted">还没有挂件。</p><button class="pb sun sm" data-act="cafe">${PX.icon("pin", 12)}去柜台看看</button>`;
+    return `<p class="muted">点一下挂上或取下 · 最多挂 ${PK.SHOW_MAX} 个（${shown.length}/${PK.SHOW_MAX}）</p>
+      <div class="charm-grid">${got.map((d) => `<button type="button" class="cg" data-charm="${d.key}" aria-pressed="${shown.includes(d.key)}" title="${esc(d.name)}">
+        ${PX.art(d.rows, 24)}<span>${esc(d.name)}</span><small>×${d.count}</small></button>`).join("")}</div>`;
+  }
+  function toggleCharm(key) {
+    const shown = PK.shown();
+    if (shown.includes(key)) PK.setShown(shown.filter((k) => k !== key));
+    else if (shown.length < PK.SHOW_MAX) PK.setShown([...shown, key]);
+    else { toast("warn", `最多挂 ${PK.SHOW_MAX} 个，先取下一个吧`); return; }
+  }
+  function renderProfile() {
+    const id = st.view.who;
+    const a = authorOf(id);
+    const mine = id === ME.id;
+    const posts = st.posts.filter((p) => p.kind === "user" && p.author.id === id);
+    const likes = posts.reduce((n, p) => n + (p.likes || 0), 0);
+    const nCharms = mine && PK ? PK.charms().length : charmsOf(id).length;
+    feedEl.innerHTML = `
+      <div class="pw-title"><span class="pw-badge">${PX.icon("face", 18)}</span><span class="pw-name">${esc(a.name)}</span><span class="pw-sub">PROFILE</span><span class="pw-seam"></span>
+        <span class="pw-keys"><button class="pw-key" data-act="fold" aria-label="收起" aria-expanded="true">${PX.icon("fold", 12)}</button><button class="pw-key" data-act="close" aria-label="关闭 Flower Feed">${PX.icon("close", 12)}</button></span></div>
+      <div class="prof-bar"><button class="pb sm" data-act="back">${PX.icon("back", 12)}返回动态</button><span class="muted">个人主页</span></div>
+      <div class="feed-scroll" tabindex="-1">
+        <section class="prof-card">
+          <div class="charm-stage" role="group" aria-label="${esc(a.name)} 的挂件">${stageHtml(id)}</div>
+          <div class="prof-id">${PX.avatar(a.av, 48)}
+            <div class="prof-name"><b>${esc(a.name)}</b><span class="uid">${uid(a)}</span>${mine ? `<span class="chip sage">我</span>` : ""}
+              <div class="prof-stats"><span><b>${posts.length}</b>动态</span><span><b>${likes}</b>获赞</span><span><b>${nCharms}</b>挂件</span></div></div>
+          </div>
+          ${mine ? `<div class="prof-acts"><button class="pb sun sm" data-act="pick-charms" aria-expanded="false">${PX.icon("gear", 12)}换挂件</button>
+            <button class="pb sm" data-act="cafe">${PX.icon("pin", 12)}去柜台买饮品</button></div>
+            <div class="charm-pick" hidden>${pickHtml()}</div>` : ""}
+        </section>
+        <div class="prof-h">${mine ? "我的动态" : "TA 的动态"}</div>
+        <div class="feed-list" role="feed"></div>
+      </div>`;
+    renderList(false);
+    startCharms();
+  }
+  function profile(id) {
+    if (!st.open) open();
+    st.view = { who: id };
+    renderShell();
+    $(".feed-scroll", feedEl).scrollTop = 0;
+  }
+  // my charms changed (bought one, or hung / took one down): refresh my profile in place
+  if (PK) PK.onChange(() => {
+    renderFloors();
+    if (!st.view || st.view.who !== ME.id || !st.open) return;
+    const stage = $(".charm-stage", feedEl);
+    const pick = $(".charm-pick", feedEl);
+    if (stage) { stage.innerHTML = stageHtml(ME.id); startCharms(); }
+    if (pick) pick.innerHTML = pickHtml();
+    const n = $(".prof-stats span:last-child b", feedEl);
+    if (n) n.textContent = PK.charms().length;
+  });
+
+  // ---- the hanging motion: a string swinging from the rail, and the charm swinging on the string ----
+  // Two damped springs: the string (a1) behaves like a pendulum whose speed depends on its length,
+  // and the charm (a2) lags behind the string's acceleration, which gives it its weight.
+  let charmRaf = 0;
+  let charms = [];
+  function stopCharms() { cancelAnimationFrame(charmRaf); charmRaf = 0; charms = []; }
+  function startCharms() {
+    stopCharms();
+    const stage = $(".charm-stage", feedEl);
+    if (!stage) return;
+    charms = [...stage.querySelectorAll(".charm")].map((el, i) => ({
+      el, sw: $(".charm-swing", el), body: $(".charm-body", el), L: Number(el.dataset.len) || 28,
+      a1: reduced ? 0 : (i % 2 ? 1 : -1) * (0.3 + Math.random() * 0.2), v1: 0, a2: 0, v2: 0, ph: Math.random() * 6.28, kick: 0,
+    }));
+    const paint = (c) => {
+      c.sw.style.transform = `rotate(${c.a1.toFixed(4)}rad)`;
+      c.body.style.transform = `rotate(${c.a2.toFixed(4)}rad)`;
+    };
+    if (reduced || !charms.length) { charms.forEach(paint); return; }
+    // brush past them with the pointer and they swing the way you moved
+    stage.onpointermove = (e) => {
+      for (const c of charms) {
+        const r = c.body.getBoundingClientRect();
+        if (e.clientX > r.left - 6 && e.clientX < r.right + 6 && e.clientY > r.top - c.L && e.clientY < r.bottom + 4) {
+          c.v1 += Math.max(-1.2, Math.min(1.2, e.movementX * 0.05));
+        }
+      }
+    };
+    // tap one: it jingles and shows its name
+    stage.onclick = (e) => {
+      const el = e.target.closest(".charm");
+      if (!el) return;
+      const c = charms.find((x) => x.el === el);
+      c.v1 += (Math.random() < 0.5 ? -1 : 1) * 2.6;
+      c.v2 += (Math.random() < 0.5 ? -1 : 1) * 6;
+      el.classList.remove("tip"); void el.offsetWidth; el.classList.add("tip");
+      clearTimeout(c.tipT);
+      c.tipT = setTimeout(() => el.classList.remove("tip"), 1400);
+    };
+    let last = performance.now();
+    const step = (t) => {
+      if (!stage.isConnected || feedEl.hidden) { charmRaf = 0; return; }
+      // a few small steps per frame keep the springs steady even when a frame is late
+      const dt = Math.min(0.05, (t - last) / 1000);
+      last = t;
+      const n = 3, h = dt / n;
+      for (const c of charms) {
+        const k1 = 1100 / (c.L + 26); // shorter strings swing faster
+        for (let i = 0; i < n; i++) {
+          const breeze = Math.sin(t / 1900 + c.ph) * 0.7 + Math.sin(t / 700 + c.ph * 1.7) * 0.2; // a light draught keeps them moving
+          const acc1 = -k1 * Math.sin(c.a1) - 0.9 * c.v1 + breeze;
+          c.v1 += acc1 * h;
+          c.a1 += c.v1 * h;
+          const acc2 = -150 * c.a2 - 5.5 * c.v2 - acc1 * 0.85;
+          c.v2 += acc2 * h;
+          c.a2 += c.v2 * h;
+        }
+        c.a1 = Math.max(-1.1, Math.min(1.1, c.a1));
+        c.a2 = Math.max(-0.9, Math.min(0.9, c.a2));
+        paint(c);
+      }
+      charmRaf = requestAnimationFrame(step);
+    };
+    charmRaf = requestAnimationFrame(step);
+  }
 
   // ---------- open / close ----------
   function sideRoom() {
@@ -310,6 +484,8 @@
     if (!st.open) return;
     st.open = false;
     btn.setAttribute("aria-expanded", "false");
+    stopCharms();
+    st.view = null; // the feed button always opens the feed itself
     document.documentElement.classList.remove("feed-open");
     $("#floors").classList.remove("compact");
     const done = () => { feedEl.hidden = true; feedEl.classList.remove("out"); renderPeek(); };
@@ -321,8 +497,10 @@
 
   // ---------- feed interactions ----------
   feedEl.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-act], [data-tab], .fcard, [data-go]");
+    const t = e.target.closest("[data-act], [data-tab], .fcard, [data-go], [data-who], [data-charm]");
     if (!t) return;
+    if (t.dataset.who) { profile(t.dataset.who); return; }
+    if (t.dataset.charm) { toggleCharm(t.dataset.charm); return; }
     if (t.dataset.tab) {
       st.tab = t.dataset.tab;
       feedEl.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === st.tab)));
@@ -344,6 +522,9 @@
     const post = st.posts.find((p) => p.id === Number(t.closest("[data-id]")?.dataset.id));
     if (act === "fold") { const f = feedEl.classList.toggle("folded"); t.setAttribute("aria-expanded", String(!f)); }
     else if (act === "close") close();
+    else if (act === "back") { st.view = null; renderShell(); }
+    else if (act === "pick-charms") { const pk = $(".charm-pick", feedEl); pk.hidden = !pk.hidden; t.setAttribute("aria-expanded", String(!pk.hidden)); }
+    else if (act === "cafe") { if (innerWidth <= 720) close(); window.__shop.openCafe(); }
     else if (act === "compose") compose();
     else if (act === "show-new") showNew();
     else if (act === "like" && post) like(post, t);
@@ -351,7 +532,7 @@
     else if (act === "more" && post) menu(post, t);
   });
   feedEl.addEventListener("keydown", (e) => {
-    if ((e.key === "Enter" || e.key === " ") && e.target.dataset.go) { e.preventDefault(); e.target.click(); }
+    if ((e.key === "Enter" || e.key === " ") && (e.target.dataset.go || e.target.dataset.who)) { e.preventDefault(); e.target.click(); }
   });
   feedEl.addEventListener("submit", (e) => {
     const f = e.target.closest(".reply-form");
@@ -719,6 +900,7 @@
       open();
       compose({ id: p.id, name: info.name, rare: info.rare || 1, art: p.art, pot: p.pot, status: p.status, by: p.plantedBy, floor: info.floor });
     },
+    profile,
     _st: st,
   };
 
@@ -731,5 +913,6 @@
     if (params.get("feed")) { open(); }
     if (params.get("compose")) setTimeout(() => compose(params.get("compose") === "share" ? snap("sunflower") : null), 50);
     if (params.get("tab")) setTimeout(() => feedEl.querySelector(`[data-tab="${params.get("tab")}"]`)?.click(), 600);
+    if (params.get("profile")) setTimeout(() => profile(params.get("profile")), 650);
   });
 })();

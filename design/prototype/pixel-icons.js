@@ -635,6 +635,8 @@
   window.PX = {
     PAL, ICONS, AVATARS,
     icon: (name, size) => svg(ICONS[name] || ICONS.close, size),
+    // any rows in the shared palette (charms, stickers)
+    art: (rows, size, title) => svg(rows, size, title),
     avatar,
     // a data: URL for CSS backgrounds
     url: (name, size) => "data:image/svg+xml;utf8," + encodeURIComponent(svg(ICONS[name], size)),
