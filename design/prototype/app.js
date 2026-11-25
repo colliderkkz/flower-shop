@@ -2511,12 +2511,11 @@
         </div>`;
       }).join("")
       : P.DRINKS.filter((d) => d.cat === cafeTab).map((d) => {
-        const got = (P.charms().find((c) => c.key === d.key) || {}).count || 0;
         return `<div class="cafe-item" data-d="${d.key}">
           <span class="ci-art">${PX.art(d.art, 36)}</span>
           <span class="ci-name">${esc(d.name)}</span>
           <span class="ci-desc muted">${esc(d.desc)}</span>
-          ${got ? `<span class="ci-tag got" title="收集到的挂件">挂件 ×${got}</span>` : `<span class="ci-tag">送挂件</span>`}
+          <span class="ci-tag">送挂件</span>
           <button class="cta ci-buy" data-buy="${d.key}"><s>${d.price} 花币</s> 免费</button>
         </div>`;
       }).join("");
@@ -2529,16 +2528,13 @@
       <div class="cafe-sub muted">${cafeTab === "seeds" ? "其他季节的花要用种子包，种在温室里" : "开业试营业，全部免费 · 每买一杯送一个饮品挂件，可以挂在动态主页上"}</div>
       <div class="cafe-list">${items}</div>
       <div class="cafe-note" aria-live="polite">${note || ""}</div>
-      <div class="cafe-foot"><span class="cafe-gh ${greenhouseOpenForMe() ? "open" : ""}">${gh}</span>
-        ${P.charms().length && window.FeedProto && window.FeedProto.profile ? `<button class="tog" id="cafe-charms">${PX.icon("face", 12)}我的挂件</button>` : ""}</div>`;
+      <div class="cafe-foot"><span class="cafe-gh ${greenhouseOpenForMe() ? "open" : ""}">${gh}</span></div>`;
     if (cafeTab === "seeds") editor.querySelectorAll(".cafe-item.seed").forEach((el) => {
       const c = packCover(el.dataset.se);
       if (c) el.querySelector(".ci-art").appendChild(c);
     });
     editor.querySelector("#cafe-x").onclick = closeEditor;
     editor.querySelectorAll("[data-tab]").forEach((b) => { b.onclick = () => { cafeTab = b.dataset.tab; openCafe(); }; });
-    const charmsBtn = editor.querySelector("#cafe-charms");
-    if (charmsBtn) charmsBtn.onclick = () => { closeEditor(); window.FeedProto.profile("me"); };
     const counterAt = () => {
       const c = shop.plants.find((q) => q.deco === "counter");
       return c ? { x: c.x - FIXTURE_ART.counter.x0, y: c.y - FIXTURE_ART.counter.y0 } : { x: 0, y: 0 };
