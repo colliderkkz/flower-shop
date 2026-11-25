@@ -406,13 +406,21 @@ html.feed-open .composer-layer.on-feed { place-items: center end; padding-right:
 .composer .count.warn { color: var(--sun-deep); }
 .composer .count.over { color: var(--rose-deep); }
 .composer .hint { margin: -4px 0 0; color: var(--rose-deep); font: 12px/12px var(--font-px); min-height: 12px; }
-.composer .avs { display: flex; flex-wrap: wrap; gap: 4px; }
-.composer .avs[hidden] { display: none; }
-.composer .avs button { border: 0; padding: 0; background: none; }
-.composer .avs button[aria-pressed="true"] .avatar { outline: 2px solid var(--sun-lo); outline-offset: 0; border-image-source: var(--fr-plate-sun); }
-.composer .avs .av-new { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; min-height: 32px; font: 12px/12px var(--font-px); color: var(--ink); cursor: pointer;
-  border: 2px dashed var(--muted); background: transparent; }
-.composer .avs .av-new:hover { border-color: var(--sun-deep); color: var(--sun-deep); }
+/* the avatar editor: a small pixel window of its own (presets / 16 x 16 board / picture import) */
+.av-layer { z-index: 85; }
+.avwin .avw-pane[hidden] { display: none; }
+.avwin .avs { display: flex; flex-wrap: wrap; gap: 6px; }
+.avwin .avs button { border: 0; padding: 0; background: none; cursor: pointer; }
+.avwin .avs button[aria-pressed="true"] .avatar { outline: 2px solid var(--sun-lo); outline-offset: 1px; }
+.avwin .avw-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 18px 8px; cursor: pointer;
+  border: 2px dashed var(--muted); background: transparent; color: var(--ink); font: 12px/16px var(--font-px); }
+.avwin .avw-drop small { color: var(--muted); font: inherit; }
+.avwin .avw-drop:hover, .avwin.drop .avw-drop { border-color: var(--sun-deep); color: var(--sun-deep); }
+.avwin.drop { outline: 3px dashed var(--sun-lo); outline-offset: 2px; }
+.avwin .avd-imp { margin-top: 8px; }
+.avwin .avw-src { color: var(--muted); }
+.avwin .foot .sp { margin-right: auto; }
+.avwin .hint.ok { color: var(--ink-2); }
 .composer .av-draw { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 2px solid var(--muted); background: var(--paper, #fffaf0); }
 .composer .av-draw[hidden] { display: none; }
 .composer .avd-main { display: flex; gap: 10px; align-items: flex-start; }
@@ -507,6 +515,9 @@ html.feed-open .feed-peek { display: none; }
 .prof-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 2px solid var(--paper-3); font: 12px/16px var(--font-px); }
 .prof-card { position: relative; padding: 0 12px 12px; }
 .prof-h { padding: 8px 12px 4px; font: 12px/16px var(--font-px); color: var(--muted); border-top: 2px dashed var(--paper-3); }
+.links-empty { margin: 0; padding: 4px 12px 12px; font: 12px/18px var(--font-px); color: var(--ink-2); }
+.prof-links .links { list-style: none; margin: 0; padding: 4px 12px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.prof-links .links a { font: 12px/18px var(--font-px); color: var(--ink); }
 
 /* the stage: a sky-ish wall with a wooden rail; charms hang below it */
 .charm-stage {
@@ -545,7 +556,10 @@ html.night .charm-stage { background: linear-gradient(180deg, #1d2450 0, #262c58
 @keyframes charm-drop { from { transform: translateY(-46px); } to { transform: none; } }
 
 .prof-id { position: relative; display: flex; align-items: flex-end; gap: 10px; margin-top: -20px; z-index: 2; }
-.prof-id > .avatar { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--paper); }
+.prof-id > .avatar, .prof-av .avatar { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--paper); }
+.prof-av { position: relative; border: 0; padding: 0; background: none; cursor: pointer; }
+.prof-av-pen { position: absolute; right: -8px; top: -8px; display: grid; place-items: center; width: 18px; height: 18px; background: var(--sun-hi); box-shadow: 0 0 0 2px var(--ink); }
+.prof-av:hover .prof-av-pen, .prof-av:focus-visible .prof-av-pen { background: var(--sun-lo); }
 .prof-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; font: 12px/16px var(--font-px); padding-bottom: 2px; }
 .prof-name > b { font-weight: normal; font-size: 16px; color: var(--ink); }
 .prof-name .uid { color: var(--muted); }
