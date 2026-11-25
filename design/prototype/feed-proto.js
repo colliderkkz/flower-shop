@@ -341,13 +341,17 @@
     else if (shown.length < PK.SHOW_MAX) PK.setShown([...shown, key]);
     else { toast("warn", `最多挂 ${PK.SHOW_MAX} 个，先取下一个吧`); return; }
   }
+  // friend links: nobody can add one yet, so every profile keeps an empty slot for them
+  function linksOf(id) { return []; }
+  function linksHtml(id) {
+    const list = linksOf(id);
+    if (!list.length) return `<p class="links-empty">${id === ME.id ? "还没有友链" : "TA 还没有友链"}</p>`;
+    return `<ul class="links">${list.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a></li>`).join("")}</ul>`;
+  }
   function renderProfile() {
     const id = st.view.who;
     const a = authorOf(id);
     const mine = id === ME.id;
-    const posts = st.posts.filter((p) => p.kind === "user" && p.author.id === id);
-    const likes = posts.reduce((n, p) => n + (p.likes || 0), 0);
-    const nCharms = mine && PK ? PK.charms().length : charmsOf(id).length;
     feedEl.innerHTML = `
       <div class="pw-title"><span class="pw-badge">${PX.icon("face", 18)}</span><span class="pw-name">${esc(a.name)}</span><span class="pw-sub">PROFILE</span><span class="pw-seam"></span>
         <span class="pw-keys"><button class="pw-key" data-act="fold" aria-label="收起" aria-expanded="true">${PX.icon("fold", 12)}</button><button class="pw-key" data-act="close" aria-label="关闭 Flower Feed">${PX.icon("close", 12)}</button></span></div>
@@ -356,14 +360,17 @@
         <section class="prof-card">
           <div class="charm-stage" role="group" aria-label="${esc(a.name)} 的挂件">${stageHtml(id)}</div>
           <div class="prof-id">${PX.avatar(a.av, 48)}
-            <div class="prof-name"><b>${esc(a.name)}</b><span class="uid">${uid(a)}</span>${mine ? `<span class="chip sage">我</span>` : ""}
-              <div class="prof-stats"><span><b>${posts.length}</b>动态</span><span><b>${likes}</b>获赞</span><span><b>${nCharms}</b>挂件</span></div></div>
+            <div class="prof-name"><b>${esc(a.name)}</b><span class="uid">${uid(a)}</span>${mine ? `<span class="chip sage">我</span>` : ""}</div>
           </div>
           ${mine ? `<div class="prof-acts"><button class="pb sun sm" data-act="pick-charms" aria-expanded="false">${PX.icon("gear", 12)}换挂件</button>
-            <button class="pb sm" data-act="cafe">${PX.icon("pin", 12)}去柜台买饮品</button></div>
+</div>
             <div class="charm-pick" hidden>${pickHtml()}</div>` : ""}
         </section>
-        <div class="prof-h">${mine ? "我的动态" : "TA 的动态"}</div>
+        <section class="prof-links" aria-label="${esc(a.name)} 的友链">
+          <div class="prof-h">友链</div>
+          ${linksHtml(id)}
+        </section>
+        <div class="prof-h">个人动态</div>
         <div class="feed-list" role="feed"></div>
       </div>`;
     renderList(false);
@@ -383,8 +390,6 @@
     const pick = $(".charm-pick", feedEl);
     if (stage) { stage.innerHTML = stageHtml(ME.id); startCharms(); }
     if (pick) pick.innerHTML = pickHtml();
-    const n = $(".prof-stats span:last-child b", feedEl);
-    if (n) n.textContent = PK.charms().length;
   });
 
   // ---- the hanging motion: a string swinging from the rail, and the charm swinging on the string ----
