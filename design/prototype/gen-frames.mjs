@@ -1,7 +1,7 @@
 // Generates frames.css: pixel-drawn 9-slice frames (windows, keycaps, wells, bubbles) as SVG data URIs.
 // Every frame is drawn pixel by pixel on a unit grid and shown at 2x, so edges, bevels, notched
 // corners and rivets are real pixel art instead of stacked CSS shadows.
-//   node design/prototype/gen-frames.mjs > design/prototype/frames.css
+//   node design/prototype/gen-frames.mjs > public/frames.css
 const S = 2; // css px per art pixel
 
 export const C = {

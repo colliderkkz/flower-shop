@@ -218,39 +218,7 @@
     .tag-charms img { display: block; width: 9px; image-rendering: pixelated; }
     @keyframes charm-swing { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 
-    /* the counter café */
-    #editor[data-for="cafe"] { width: 340px; }
-    .cafe-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-    .cafe-head .x-btn { margin-left: auto; font-size: 16px; }
-    .cafe-tabs { flex-wrap: wrap; }
-    .cafe-sub { margin: 0 0 8px; }
-    .cafe-list { display: flex; flex-direction: column; gap: 6px; }
-    .cafe-item { display: grid; grid-template-columns: 44px 1fr auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 2px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); }
-    .cafe-item .ci-art { grid-row: span 2; display: grid; place-items: end center; width: 44px; height: 52px; border: 1px solid var(--ink); background: #fff3d6; padding-bottom: 4px; box-sizing: border-box; }
-    .cafe-item.seed .ci-art { background: #e3efd8; }
-    .cafe-item .ci-art canvas { image-rendering: pixelated; }
-    .cafe-item.seed .ci-art canvas { width: 22px; height: 44px; }
-    .cafe-item .ci-desc { grid-column: 2; }
-    .cafe-item .ci-tag { grid-column: 3; grid-row: 1; justify-self: end; padding: 0 4px; border: 1px solid #e0a21a; background: #fff3b8; color: #8a5a10; white-space: nowrap; }
-    .cafe-item .ci-tag.got { border-color: #5f9a48; background: #e3f4d6; color: #3e7330; }
-    .cafe-item.seed .ci-tag { grid-row: span 2; }
-    .cafe-item .ci-buy { grid-column: 3; grid-row: 2; flex: 0 0 auto; padding: 2px 8px; }
-    .cafe-item .ci-buy s { opacity: 0.6; margin-right: 2px; }
-    .cafe-note { margin-top: 8px; padding: 6px 8px; border: 1px solid #e0a21a; background: #fff3b8; color: #26221e; }
-    .cafe-note:empty { display: none; }
-    .cafe-gh { margin-top: 8px; color: var(--muted); }
-    .cafe-gh.open { color: #3e7330; }
-    html.night .cafe-gh.open { color: #94c96f; }
-    .charm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
-    .charm-grid .cg { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; font: inherit; }
-    .charm-grid .cg[aria-pressed="true"] { border-color: #e0a21a; background: #fff3b8; color: #26221e; }
-    .charm-grid canvas { image-rendering: pixelated; }
-    /* other seasons stay locked until you have the greenhouse and that season's seeds */
-    .deck-lock { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 6px; padding: 6px; border: 1px solid #e0a21a; background: #fff3b8; color: #26221e; max-width: 290px; }
-    .deck.locked .card:not(.back) { filter: grayscale(0.8); opacity: 0.55; }
-    .deck-tabs .tog.locked:not(.on), .season-tags .tog.locked { text-decoration: line-through; text-decoration-color: var(--muted); }
-    .own-gh { margin-bottom: 10px; }
-    .own-gh-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    /* the counter café, the seed deck lock and greenhouse passes are styled in shop.css */
     @media (prefers-reduced-motion: reduce) { .tag-charms i { animation: none; } }
     .x-btn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 4px; }
     .ico { width: 12px; height: 12px; image-rendering: pixelated; vertical-align: -2px; }

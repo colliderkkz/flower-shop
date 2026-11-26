@@ -820,9 +820,9 @@ export class FlowerShopDO extends DurableObject<Env> {
         if (!peer.ready || typeof data.req !== "string" || data.req.length > 64) return;
         try {
           const result = this.ctx.storage.transactionSync(() =>
-            handleFeed(this.ctx.storage.sql, peer, data, () => this.readPlants()));
+            handleFeed(this.ctx.storage.sql, peer, data, () => this.readPlants(), (owner) => this.readPerks(owner).shown));
           ws.send(JSON.stringify({ type: "feed-result", req: data.req, ...result }));
-          if (data.op !== "list") this.broadcast({ type: "feed-update", op: data.op }, ws);
+          if (data.op !== "list" && data.op !== "profile") this.broadcast({ type: "feed-update", op: data.op }, ws);
         } catch (error) {
           ws.send(JSON.stringify({ type: "feed-result", req: data.req, error: error instanceof Error ? error.message : "操作失败" }));
         }

@@ -9,12 +9,16 @@ A tiny shared pixel-art flower shop. Everyone who opens the page walks around th
 - leave emotes, poke each other, and click the sky to release butterflies
 - switch night mode (it also follows the clock)
 - sign in with X to show a small avatar on their pots (under the shelf for pots on a wall) and keep the same character on every device (optional; guests work without it)
+- post to the Flower Feed, open each other's profiles, and pick, draw or import a forum avatar
 
 ## How it is built
 
 | Part | Where |
 | --- | --- |
 | Page, canvas renderer, UI | `public/index.html`, `public/app.js` (plain JS, no build step) |
+| Flower Feed, profiles, forum avatars | `public/feed.js`, `public/feed.css` (client), `src/feed.ts`, `src/avatars.ts` (server) |
+| Counter café: drinks, charms, seed packs | `src/perks.ts` (menu and rules), the counter in `public/app.js` |
+| Picture-to-pixel converter | `public/pixelize.js` (walker and avatar import) |
 | Worker: static assets, X login, routing | `src/index.ts` (`export default`) |
 | Shop state and live sync | `FlowerShopDO` in `src/index.ts`: one Durable Object with SQLite storage, WebSocket hibernation, and an alarm that grows the plants |
 | Preset art for flowers, jellyfish and furniture, and the built-in pieces | `src/templates.ts` (art), `FIXTURE_ART` in `public/app.js` (drawing) |
@@ -24,8 +28,10 @@ The whole shop is a single Durable Object, named by the `SHOP_ID` variable. Chan
 
 What lives where:
 
-- **Server (Durable Object SQLite):** pots, the activity ledger, and the characters of signed-in X users.
-- **Browser (`localStorage`):** a guest's id, name, look, drawn character, last position, claimed-flower shelf, flower-card collection, saved custom flower and its season tag, and night-mode preference.
+- **Server (Durable Object SQLite):** pots, the activity ledger, the characters of signed-in X users, counter perks and purchases, and the Flower Feed (posts, replies, likes, reports, and each player's forum avatar).
+- **Browser (`localStorage`):** a guest's id (`fs_vid`, which is what ties a guest to their pots, perks and posts), name, look, drawn character, last position, claimed-flower shelf, flower-card collection, saved custom flower and its season tag, night-mode preference, and a copy of the forum avatar (`fs_feed_av`, plus the last drawing in `fs_custom_av`).
+
+See [docs/architecture.md](docs/architecture.md) for the modules, the WebSocket messages and the tables.
 
 ## Seasonal flower cards and the greenhouse
 
@@ -41,11 +47,19 @@ The calendar uses the browser's local month, with the same Northern Hemisphere s
 
 Click the menu board on the front of the 1F counter to open 花铺柜台. It sells eight drinks in three categories (咖啡 coffee, 牛奶 milk, 茶饮 tea) and a seed pack for each season. Each drink comes with a matching pixel charm. While the café is in trial operation, everything is free: prices in 花币 (shop coins) are shown crossed out. Every purchase is still recorded with its price in the `purchases` table (with `paid = 0`), so payment can be added later.
 
-- **Charms:** a newly bought charm is hung straight away while fewer than five are up. The 我的挂件 tab chooses which ones to hang (up to five). Hung charms swing under your name tag when someone points at you, and are sent with every visitor (`charms` on each peer) for the Flower Feed profile.
+- **Charms:** a newly bought charm is hung straight away while fewer than five are up. The counter only sells; you choose which charms hang (up to five) with 换挂件 on your Flower Feed profile. Hung charms swing from the rail on your profile and under your name tag when someone points at you, and are sent with every visitor (`charms` on each peer).
 - **Seeds:** only the current season's flowers are free. Planting a flower from another season, preset or hand-drawn with that 花期, needs that season's seed pack and an open greenhouse.
 - **Greenhouse access:** the greenhouse opens for a visitor after any purchase at the counter, or when the owner gives them a pass under 温室通行证 in the owner panel (visitors who are in the shop at the time). Flowers can't be planted on the greenhouse floor, or moved onto it from another floor, until it is open for you. The owner is never locked out and doesn't need seed packs.
 
 Perks live on the server, per visitor (`owner`): the guest id of a browser, or the X account. Signing in with X carries a guest's purchases over to the account. The drink names, prices and charm art are in `src/perks.ts` and are served to the page at `/api/drinks`.
+
+## Flower Feed, profiles and forum avatars
+
+The 动态 button opens the Flower Feed: posts (optionally sharing a blooming flower), replies, likes, reports, and the shop's activity log (花房日志). Feed actions go over the shop's WebSocket as `{ type: "feed", op }` and are stored in the Durable Object (`src/feed.ts`).
+
+- **Profiles:** click anyone's avatar or name to open their profile: avatar and name on top, then three parts: the charms they hang (on a swinging rail), friend links (友链, an empty section for now), and their posts. A profile is looked up from one of that player's posts or replies, so nobody's id is exposed beyond the short `#tag`.
+- **我的:** the feed's 「我的」 tab is your own profile, with 编辑资料 (avatar), 换挂件 (charms) and a link to the full page.
+- **Forum avatar:** one per player, separate from the 13 × 20 walking character. Pick a preset, draw on a 16 × 16 board, or import a picture (file, drag or paste; background removal, outline and colour count, then edit by hand). It is kept on the server (`feed_avatars`) and shown on every post and reply you have made; the compose dialog simply uses it.
 
 
 
@@ -89,7 +103,15 @@ npm run dev
 
 Open http://localhost:8787. Two browser windows show each other live.
 
-With Node 22.18+ (or Node 24+), run `npm test` for calendar, window drawing and WebSocket planting tests. The integration test bundles the worker and creates a disposable SQLite shop with fake owner credentials; it never changes the live shop or the local preview's saved data.
+With Node 22.18+ (or Node 24+), run `npm test` for calendar, window drawing, picture conversion, counter, feed and WebSocket planting tests. The integration test bundles the worker and creates a disposable SQLite shop with fake owner credentials; it never changes the live shop or the local preview's saved data.
+
+### The prototype
+
+`node design/prototype/serve.mjs` serves http://localhost:8790/prototype/ (`?owner=1` to be the owner): the real page, `app.js` and `feed.js` from `public/`, with `design/prototype/mock-server.js` standing in for the server. It needs no Cloudflare account and never touches a shop; what you do there stays in that browser (`fs_proto_*`). `/prototype/kit.html` is the UI kit.
+
+## Branches
+
+`main` is what can be deployed; deploys are only ever run by hand. Day-to-day work happens on `dev`, and `dev` goes to `main` through a pull request after each round of acceptance testing. Use a short-lived feature branch only for large or risky work, and delete it once merged. Merged branches are kept as `archive/*` tags.
 
 ## Deploy
 
@@ -98,7 +120,6 @@ npx wrangler login
 npm run deploy
 ```
 
-This publishes the worker `pixel-flower-shop` to `*.workers.dev`. To serve it on your own domain (the zone must be on the same Cloudflare account), add this to `wrangler.jsonc`:
 This publishes the worker `pixel-flower-shop` without a public `workers.dev` route (`workers_dev` is false). To serve it on your own domain (the zone must be on the same Cloudflare account), add this to `wrangler.jsonc`:
 
 ```jsonc

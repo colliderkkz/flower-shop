@@ -1,5 +1,7 @@
 # 花铺 · 视觉升级与 Flower Feed —— Phase 1 审计 & Phase 2 原型说明
 
+> 历史文档（2026-11-26 补注）：视觉重构已经并入 `public/`；原型也已改为用模拟数据运行正式前端（见 [architecture.md](architecture.md)）。下文提到的 `design/prototype/` 里的那些文件已经删除，可以在 `archive/visual-rework-prototype` tag 里找到。
+
 > 状态：方向待确认。本分支只新增 `docs/` 和 `design/prototype/`，**没有改动 `public/`、`src/` 或任何部署配置**。
 > 原型使用模拟数据，放在不会被部署的 `design/` 目录（`wrangler.jsonc` 的 assets 只发布 `public/`）。
 
