@@ -300,8 +300,10 @@
   let currentFloor = null;
   function renderFloors() {
     const fl = window.__shop.floors().slice().reverse();
-    floorsEl.innerHTML = `<div class="cap">楼层导览</div>` + fl.map((f) => `<button class="fl ${f.key === "green" ? "gh" : ""}" data-k="${f.k}" aria-current="${f.k === currentFloor}" aria-label="${f.k + 1} 楼 ${f.name}，${f.count} 盆花">
-      <span class="n">${f.k + 1}F</span><span>${f.name}</span><span class="c">${f.count ? PX.icon("sprout", 12) + f.count : ""}</span></button>`).join("");
+    // a greenhouse you cannot use yet carries a little key
+    const ghLocked = !window.__shop.greenhouseOpen();
+    floorsEl.innerHTML = `<div class="cap">楼层导览</div>` + fl.map((f) => { const lock = f.key === "green" && ghLocked; return `<button class="fl ${f.key === "green" ? "gh" : ""} ${lock ? "locked" : ""}" data-k="${f.k}" aria-current="${f.k === currentFloor}" aria-label="${f.k + 1} 楼 ${f.name}${lock ? "（未开放）" : ""}，${f.count} 盆花" ${lock ? 'title="在一楼柜台任意消费一次就能解锁温室"' : ""}>
+      <span class="n">${f.k + 1}F</span><span>${f.name}${lock ? PX.icon("key", 12) : ""}</span><span class="c">${f.count ? PX.icon("sprout", 12) + f.count : ""}</span></button>`; }).join("");
   }
   function setCurrentFloor(floor) {
     if (currentFloor === floor) return;
@@ -1036,6 +1038,7 @@
     },
     // my perks changed (bought a drink, hung or took down a charm): redraw my charms where they show
     perks() {
+      renderFloors(); // the greenhouse key goes once it opens for me
       const mineShown = st.open && (st.view ? st.view.of === null : st.tab === "mine");
       if (!mineShown) return;
       const stage = $(".charm-stage", feedEl);

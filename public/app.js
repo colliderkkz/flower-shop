@@ -2336,7 +2336,8 @@
         </div>
         <div class="deck-season muted">${SEASON_NAMES[nowSeason()]}季小花免费送${greenhouseFloor() ? ` · ${greenhouseFloor()}F温室可种四季花` : " · 未开设温室"}</div>
         ${canPlantSeason(ed.season) ? "" : `<div class="deck-lock">
-          <span>${SEASON_NAMES[ed.season]}季花不是当季的，要${greenhouseOpenForMe() ? "" : "先解锁温室，再"}买${SEASON_NAMES[ed.season]}季种子包，种在温室里。${greenhouseOpenForMe() ? "" : "在柜台任意消费一次，温室就开放啦。"}</span>
+          <span class="dl-ico">${PX.icon("key", 12)}</span>
+          <span class="dl-txt">${SEASON_NAMES[ed.season]}季花不是当季的，要${greenhouseOpenForMe() ? "" : "先解锁温室，再"}买${SEASON_NAMES[ed.season]}季种子包，种在温室里。${greenhouseOpenForMe() ? "" : "<br>在柜台任意消费一次，温室就开放啦。"}</span>
           <button class="tog on" id="ed-buy-seeds">买${SEASON_NAMES[ed.season]}季种子 · 免费</button>
         </div>`}
         <div class="deck ${canPlantSeason(ed.season) ? "" : "locked"}"></div>
@@ -2578,7 +2579,7 @@
         const own = myPerks.seeds.includes(se);
         return `<div class="cafe-item seed" data-se="${se}"><span class="ci-art"></span>
           <span class="ci-name">${SEASON_NAMES[se]}季种子包</span>
-          <span class="ci-desc muted">${now ? "当季的小花，免费送" : `${flowersOf(se).length} 种${SEASON_NAMES[se]}季花 · 种在温室`}</span>
+          <span class="ci-desc muted">${now ? "当季的小花，柜台免费送" : `${flowersOf(se).length} 种${SEASON_NAMES[se]}季花 · 种在温室`}</span>
           ${now ? `<span class="ci-tag">当季免费</span>` : own ? `<span class="ci-tag got">已拥有</span>`
             : `<button class="cta ci-buy" data-buy="seeds:${se}"><s>${menu.seedPrice} 花币</s> 免费</button>`}</div>`;
       }).join("");
@@ -2591,15 +2592,16 @@
           <button class="cta ci-buy" data-buy="drink:${d.key}"><s>${d.price} 花币</s> 免费</button></div>`;
       }).join("");
     }
-    const gh = !greenhouseFloor() ? "店主暂时没开设温室"
-      : greenhouseOpenForMe() ? `${greenhouseFloor()}F 温室已为你开放` : "温室未开放 · 在柜台任意消费一次即可解锁";
+    const gh = !greenhouseFloor() ? `${PX.icon("warn", 12)}店主暂时没开设温室`
+      : greenhouseOpenForMe() ? `${PX.icon("check", 12)}${greenhouseFloor()}F 温室已为你开放` : `${PX.icon("key", 12)}温室未开放 · 在柜台任意消费一次即可解锁`;
+    const badge = charmUrl("latte");
     editor.innerHTML = `
-      <div class="cafe-head"><b>花铺柜台</b><span class="muted">CAFÉ · 试营业全部免费</span><button class="x-btn" id="cafe-x" aria-label="关闭">×</button></div>
+      <div class="pw-title t-sun"><span class="pw-badge">${badge ? `<img src="${badge}" alt="" style="width:18px;image-rendering:pixelated" />` : PX.icon("face", 18)}</span><span class="pw-name">花铺柜台</span><span class="pw-sub">CAFÉ</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="cafe-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
       <div class="ed-kinds cafe-tabs" role="tablist">${tabs.map((t) => `<button class="tog ${t.key === cafeTab ? "on" : ""}" role="tab" aria-selected="${t.key === cafeTab}" data-tab="${t.key}">${t.name}</button>`).join("")}</div>
-      <div class="cafe-sub muted">${cafeTab === "seeds" ? "其他季节的花要用种子包，种在温室里" : "每买一杯送一个饮品挂件，挂在你的动态主页和名牌上"}</div>
+      <div class="cafe-sub muted">${cafeTab === "seeds" ? "其他季节的花要用种子包，种在温室里" : "开业试营业，全部免费 · 每买一杯送一个饮品挂件，挂在你的动态主页和名牌上"}</div>
       <div class="cafe-list">${items}</div>
       <div class="cafe-note" aria-live="polite">${cafeNote}</div>
-      <div class="cafe-gh ${greenhouseOpenForMe() ? "open" : ""}">${gh}</div>`;
+      <div class="cafe-foot"><span class="cafe-gh ${greenhouseOpenForMe() ? "open" : ""}">${gh}</span></div>`;
     editor.querySelectorAll(".cafe-item[data-d]").forEach((el) => {
       el.querySelector(".ci-art").appendChild(charmCanvas(menu.drinks.find((d) => d.key === el.dataset.d).art, 3));
     });
@@ -2612,7 +2614,12 @@
     editor.querySelectorAll("[data-buy]").forEach((b) => {
       b.onclick = () => { b.disabled = true; send({ type: "buy", item: b.dataset.buy }); };
     });
-    onPerks = () => { if (editor.dataset.for === "cafe" && editor.classList.contains("open")) openCafe(); };
+    onPerks = (m) => {
+      if (editor.dataset.for !== "cafe" || !editor.classList.contains("open")) return;
+      openCafe();
+      // the drink you just bought gives a little hop
+      if (m && m.bought && m.bought.kind === "drink") editor.querySelector(`[data-d="${m.bought.key}"] .ci-art`)?.classList.add("drop");
+    };
     const z = uiZoom(editor);
     editor.classList.add("open");
     editor.dataset.for = "cafe";
@@ -2632,9 +2639,11 @@
     const d = b.kind === "drink" && menu && menu.drinks.find((x) => x.key === b.key);
     sayMine(d ? `买到${d.name}啦` : `买到${SEASON_NAMES[b.key]}季种子`);
     const gh = greenhouseNow ? `温室开放啦！${greenhouseFloor()}F 温室现在可以种四季花了。` : "";
+    const ghHtml = gh && `<b>温室开放啦！</b>${greenhouseFloor()}F 温室现在可以种四季花了。`;
+    const pic = d && charmUrl(d.key);
     cafeNote = d
-      ? `得到「${esc(d.name)}」挂件${b.first && myPerks.shown.includes(d.key) ? "，已经挂到你的动态主页和名牌上" : `，现在有 ×${myPerks.charms[d.key]} 个`}。${gh}`
-      : `${SEASON_NAMES[b.key]}季种子包到手，去种花面板的「${SEASON_NAMES[b.key]}」卡包里挑一张吧。${gh}`;
+      ? `${pic ? `<span class="cn-charm"><img src="${pic}" alt="" /></span>` : ""}<span>得到「${esc(d.name)}」挂件${b.first && myPerks.shown.includes(d.key) ? "，已经挂到你的动态主页和名牌上" : `，现在有 ×${myPerks.charms[d.key]} 个`}。${ghHtml}</span>`
+      : `<span>${SEASON_NAMES[b.key]}季种子包到手，去种花面板的「${SEASON_NAMES[b.key]}」卡包里挑一张吧。${ghHtml}</span>`;
     if (greenhouseNow && !(editor.dataset.for === "cafe" && editor.classList.contains("open"))) showNotice(gh);
   }
 
@@ -3240,6 +3249,7 @@
     },
     setCharms: (shown) => send({ type: "charms", shown }),
     openCafe: () => openCafe(),
+    greenhouseOpen: () => greenhouseOpenForMe(),
     send, ledger: () => shop.ledger, ledgerLine, name: () => myName || "路人",
     online: () => [...avatars.values()].filter(a => !a.leaving).length,
     plants: () => shop.plants,
