@@ -80,7 +80,8 @@ interface Peer {
 // Pots go anywhere on the walls or floors of the multi-story shop.
 // (x, y) is the centre of the pot's bottom edge in scene pixels, with 1F ground at FLOOR_Y = 172
 // and each story rising by STORY_H = 70 px (1F: 172, 2F: 102, 3F: 32, 4F: -38, ...).
-// The owner sets the house size: `stories` floors, `width` scene pixels wide (the right wall moves).
+// The owner sets the house size: `floors` ordinary floors and `width` scene pixels wide (the right wall moves).
+// The greenhouse, when there is one, is its own floor on top of them, so `stories` (all floors) = floors + 1.
 // Keep this block identical to the one in public/app.js.
 const FLOOR_Y = 172;
 const STORY_H = 70;
@@ -89,11 +90,14 @@ const POT_H = 29;
 const CEIL = 66; // a story's ceiling, above its floor
 const MAX_PLANTS = 100;
 interface House {
-  stories: number;
+  floors: number; // ordinary floors, 1F upwards
+  stories: number; // every floor of the house, the greenhouse included
   width: number;
-  greenhouse: number; // the floor (1 = 1F) where flowers grow out of season; 0 = no greenhouse
+  greenhouse: number; // the greenhouse floor (1 = 1F): always the top floor, stories; 0 = no greenhouse
 }
-const HOUSE = { stories: 8, width: 320, minStories: 2, maxStories: 12, minWidth: 200, maxWidth: 480 };
+const HOUSE = { floors: 7, width: 320, maxStories: 12, minWidth: 200, maxWidth: 480 };
+// the story (0 = 1F) the greenhouse uses: right above the ordinary floors, even while it is switched off
+const greenhouseStory = (h: House) => h.floors;
 
 // Everything in the shop is a box standing on (x, y), the centre of its bottom edge.
 // Pots, jellyfish and drawn furniture are POT_W x POT_H; built-in pieces have their own size.
@@ -207,14 +211,26 @@ function cleanHouse(input: unknown): House {
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n / step) * step)) : def;
   };
-  const out: House = {
-    stories: pick(h.stories, HOUSE.minStories, HOUSE.maxStories, HOUSE.stories, 1),
-    width: pick(h.width, HOUSE.minWidth, HOUSE.maxWidth, HOUSE.width, 10),
-    greenhouse: 0,
-  };
-  // the top floor unless the owner picked another (or none); never above the roof
-  out.greenhouse = pick(h.greenhouse, 0, out.stories, out.stories, 1);
-  return out;
+  const width = pick(h.width, HOUSE.minWidth, HOUSE.maxWidth, HOUSE.width, 10);
+  let floors: number;
+  let on: boolean;
+  if (h.floors !== undefined) {
+    on = h.greenhouse === true || Number(h.greenhouse) > 0;
+    floors = pick(h.floors, on ? 1 : 2, HOUSE.maxStories - (on ? 1 : 0), HOUSE.floors, 1);
+  } else if (h.stories !== undefined || h.greenhouse !== undefined) {
+    // saved before the greenhouse became the top floor: `stories` floors, greenhouse = any floor number or 0
+    const stories = pick(h.stories, 2, HOUSE.maxStories, HOUSE.floors + 1, 1);
+    const g = pick(h.greenhouse, 0, stories, stories, 1);
+    on = g > 0;
+    // top floor: it stays where it is. A lower floor stays an ordinary room (its flowers stay put) and the
+    // greenhouse gets a new floor on top, unless the house is already as tall as it can be.
+    floors = !on ? stories : g === stories ? stories - 1 : Math.min(stories, HOUSE.maxStories - 1);
+  } else {
+    on = true;
+    floors = HOUSE.floors;
+  }
+  const stories = floors + (on ? 1 : 0);
+  return { floors, stories, width, greenhouse: on ? stories : 0 };
 }
 
 // out-of-season flowers only grow in the greenhouse
@@ -540,6 +556,17 @@ export class FlowerShopDO extends DurableObject<Env> {
         stageAt: r.stage_at as number,
         water: r.water as number,
       }));
+  }
+
+  // trade everything on story a (0 = 1F) for everything on story b, keeping each item's place in its room
+  private swapStories(a: number, b: number) {
+    if (a === b) return;
+    const d = (b - a) * STORY_H;
+    for (const r of this.sql<{ id: number; y: number }>("SELECT id, y FROM plants").toArray()) {
+      const k = Math.floor((FLOOR_Y - r.y) / STORY_H);
+      if (k === a) this.sql("UPDATE plants SET y = ? WHERE id = ?", r.y - d, r.id);
+      else if (k === b) this.sql("UPDATE plants SET y = ? WHERE id = ?", r.y + d, r.id);
+    }
   }
 
   private readConfig(): ShopConfig {
@@ -1016,7 +1043,13 @@ export class FlowerShopDO extends DurableObject<Env> {
       case "config": {
         if (!peer.isOwner) return this.fail(ws, "owner");
         const config = cleanConfig(data.config);
-        this.sql("INSERT OR REPLACE INTO settings (key, val) VALUES ('config', ?)", JSON.stringify(config));
+        const before = this.readConfig().house;
+        this.ctx.storage.transactionSync(() => {
+          // more or fewer ordinary floors: the greenhouse floor swaps places with the floor at its new height,
+          // so its flowers move up or down with it and nothing is lost or lands on top of something else
+          this.swapStories(greenhouseStory(before), greenhouseStory(config.house));
+          this.sql("INSERT OR REPLACE INTO settings (key, val) VALUES ('config', ?)", JSON.stringify(config));
+        });
         this.broadcast({ type: "state", state: this.readState() });
         // a smaller house moves anyone left outside it back in
         for (const s of this.ctx.getWebSockets()) {
