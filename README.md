@@ -4,7 +4,7 @@ A tiny shared pixel-art flower shop. Everyone who opens the page walks around th
 
 - plant a seed (or draw their own flower) with 种花, water other people's pots, and claim a flower once it blooms
 - carry a claimed flower and set it down in a room where its season allows it
-- float jellyfish in the air (种花), and put furniture on the floors with 装饰, from presets or drawn by hand
+- put furniture on the floors with 装饰, from presets or drawn by hand, and adopt jellyfish into a jellyfish tank
 - rename themselves, change outfits, or draw their own character pixel by pixel
 - leave emotes, poke each other, and click the sky to release butterflies
 - switch night mode (it also follows the clock)
@@ -64,6 +64,14 @@ The 动态 button opens the Flower Feed: posts (optionally sharing a blooming fl
 
 
 The window view follows the browser's local clock: daylight, dawn and sunset colours, the sun moving across the sky, and stars and the current moon phase at night. Seasonal scenery includes spring petals, summer fireflies at night, autumn leaves and winter snow. These are illustrated seasonal effects, not a live weather feed. Sunrise and sunset use an approximate seasonal daylight curve for 35°N; no location permission is needed. Toggling indoor night mode does not change the window's clock.
+
+## Jellyfish tanks
+
+Jellyfish live in jellyfish tanks (水母缸), a piece of furniture placed from 装饰; a room can have several. Click a tank to open its window: the tank enlarged and alive on top (every jellyfish in it drifting and waving), and below, the jellyfish in it and 认养水母. Adopting picks or draws a jellyfish (the owner's jellyfish settings still decide presets and drawing) and names it; it goes straight into that tank. A tank holds 4 by default; capacity belongs to each tank, so other kinds of tank can hold more later. There is no limit on how many one player adopts.
+
+Click a jellyfish for its details: name, species, keeper, adoption date, age, mood and fullness (kept for raising features to come; they do not change yet). Its keeper can rename it and move it to another tank with room; everyone else can only look. A tank with jellyfish in it cannot be removed. In the scene each tank shows its jellyfish as small swimmers in their own colours.
+
+Jellyfish from before tanks (floating in the air) were moved in automatically: each one into the nearest tank with room on its floor, or, if there is none, it waits (待安置) until its keeper opens any tank and chooses 住进这个缸. No tanks are added to anyone's room, and the old records are kept unchanged (see docs/architecture.md).
 
 ## Owner settings: house size and what visitors can add
 
