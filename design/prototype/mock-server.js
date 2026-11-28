@@ -6,6 +6,7 @@
 (() => {
   "use strict";
   const STATE = window.__MOCK_STATE__;
+  STATE.jellies = JSON.parse(localStorage.getItem("fs_proto_jellies") || "null") || STATE.jellies || [];
   const MENU = window.__MOCK_DRINKS__;
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -181,6 +182,39 @@
         const stories = floors + (on ? 1 : 0);
         STATE.config = { ...STATE.config, ...m.config, house: { floors, stories, width, greenhouse: on ? stories : 0 } };
         this.emit({ type: "state", state: STATE });
+      } else if (m.type === "jelly") {
+        // jellyfish in tanks, with the rules of src/jellies.ts; kept in fs_proto_jellies
+        const tanks = STATE.plants.filter((p) => p.deco === "tank");
+        const room = (t) => STATE.jellies.filter((j) => j.tank === t.id).length < (STATE.tanks[t.id] || 4);
+        const fail = (code) => this.emit({ type: "error", code });
+        if (m.op === "adopt") {
+          const t = tanks.find((x) => x.id === Number(m.tank));
+          if (!t) return fail("tank");
+          if (!room(t)) return fail("tank-full");
+          const tpl = (window.__MOCK_JELLY_PRESETS__ || []).find((x) => x.art === m.art);
+          const name = String(m.name || "").trim() || (tpl ? tpl.name : "手绘水母");
+          STATE.jellies.push({ id: Math.max(0, ...STATE.jellies.map((j) => j.id)) + 1, tank: t.id, name: Array.from(name).slice(0, 12).join(""),
+            species: tpl ? tpl.key : "custom", art: String(m.art), adopter: this.name, handle: "", keeper: ME.slice(-6),
+            adoptedAt: Date.now(), status: "calm", mood: 80, fullness: 80 });
+          STATE.ledger = [{ kind: "adopt", actor: this.name, target: name, at: Date.now() }, ...STATE.ledger];
+        } else {
+          const j = STATE.jellies.find((x) => x.id === Number(m.id));
+          if (!j) return fail("gone");
+          if (j.keeper ? j.keeper !== ME.slice(-6) : !isOwner) return fail("owner");
+          if (m.op === "rename") {
+            const name = String(m.name || "").trim();
+            if (!name) return fail("name");
+            j.name = Array.from(name).slice(0, 12).join("");
+          } else if (m.op === "move") {
+            const t = tanks.find((x) => x.id === Number(m.tank));
+            if (!t) return fail("tank");
+            if (t.id === j.tank) return fail("same-tank");
+            if (!room(t)) return fail("tank-full");
+            j.tank = t.id;
+          } else return fail("op");
+        }
+        save("fs_proto_jellies", STATE.jellies);
+        this.emit({ type: "state", state: STATE, event: { kind: "jelly", op: m.op } });
       } else if (m.type === "profile") {
         this.name = typeof m.name === "string" && m.name ? m.name : this.name;
       }

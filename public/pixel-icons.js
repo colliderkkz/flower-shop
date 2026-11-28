@@ -30,6 +30,21 @@
   };
 
   const ICONS = {
+    // a jellyfish: the jellyfish tank window
+    jelly: [
+      "............",
+      "....kkkk....",
+      "..kkppppkk..",
+      ".kpwpppppPk.",
+      ".kpwppppPPk.",
+      ".kppppppPPk.",
+      ".kkkkkkkkkk.",
+      "..p.P..p.P..",
+      "..P..p..p...",
+      "...p.P.p..P.",
+      "..p...P..p..",
+      "............",
+    ],
     // a lamp over an armchair: the 装饰 (decorate) button
     decor: [
       "....kkkk....",
