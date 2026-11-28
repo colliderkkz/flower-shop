@@ -1,6 +1,6 @@
 # 花铺 · 工程结构
 
-最后整理：2026-11-26（dev 分支）。说明代码放在哪、数据怎么流动、玩家数据存在哪里。
+最后整理：2026-11-29（PR #5 合并后）。每轮的改动记在 [changelog.md](changelog.md)。说明代码放在哪、数据怎么流动、玩家数据存在哪里。
 
 ## 目录
 
@@ -26,8 +26,8 @@ design/prototype/         原型：用模拟数据跑正式前端（不部署）
   kit.html                UI 组件一览（使用 public/ 的样式）
   gen-frames.mjs          生成 public/frames.css（像素九宫格边框）
 pages/                    Cloudflare Pages 项目 bloom-cottage：用服务绑定把请求转给 Worker
-tests/                    node --test：feed · perks · pixelize · seasons · windows
-docs/                     本文件、Flower Feed 方案（历史）、视觉重构审计（历史）、截图
+tests/                    node --test：feed · jellies · perks · pixelize · seasons · windows
+docs/                     本文件、开发记录 changelog.md、Flower Feed 方案（历史）、视觉重构审计（历史）、截图
 .github/workflows/        deploy.yml：只能手动触发的部署
 ```
 
@@ -53,7 +53,7 @@ DO 发给客户端的消息：`welcome` `state` `peer` `self` `spawn` `move` `le
 
 | 表 | 内容 |
 |---|---|
-| `plants` | 花、水母、家具、固定陈设 |
+| `plants` | 花、家具（包括水母缸）、固定陈设；以前的漂浮水母也还在这里，已迁移到 `jellies`，不再显示 |
 | `profiles` | X 用户的名字、外观、小人 |
 | `settings` / `meta` | 店铺设置、内部状态 |
 | `perks` / `purchases` / `ledger` | 柜台权益（挂件、种子、温室）、购买记录、花房日志 |
@@ -71,6 +71,7 @@ DO 发给客户端的消息：`welcome` `state` `peer` `self` `spawn` `move` `le
 
 - 只能新增：`CREATE TABLE IF NOT EXISTS`、`ALTER TABLE … ADD COLUMN`，不改、不删已有的列和表。
 - 读取旧数据时要有回退：比如没有 `feed_avatars` 记录的旧动态，继续显示发帖时保存的头像。
+- 动了表结构或迁移的，做一次升级演练：用上一个 `main` 的代码建库、写入数据，再用新代码打开同一个库（打开两次，确认不会重复迁移），逐项核对。做法见 changelog.md 2026-11-29。
 - 先在本地（`npm run dev`）和 scratch 店铺（`SHOP_ID=scratch-…`）上验证，再手动部署。
 
 ## 楼层和温室
