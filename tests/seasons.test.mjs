@@ -115,10 +115,10 @@ test("greenhouse rules hold over the real worker's WebSocket protocol", { timeou
     const house = { floors: 2, width: 480, greenhouse: true };
     const open = Object.fromEntries(["flower", "jelly", "furniture"].map((k) => [k, { on: true, draw: true, only: null }]));
     const configure = (h) => owner.config({ ...open, house: h });
-    assert.deepEqual(owner.welcome.state.config.house, { floors: 7, stories: 8, width: 320, greenhouse: 8 }); // the default: 8F
+    assert.deepEqual(owner.welcome.state.config.house, { floors: 7, stories: 8, width: 320, greenhouse: 8, windows: {} }); // the default: 8F
     // settings saved before: a greenhouse on the top floor stays; one lower down gets a new floor on top instead
     assert.equal((await configure({ stories: 8, width: 480, greenhouse: 99 })).state.config.house.greenhouse, 8);
-    assert.deepEqual((await configure({ stories: 8, width: 480, greenhouse: 3 })).state.config.house, { floors: 8, stories: 9, width: 480, greenhouse: 9 });
+    assert.deepEqual((await configure({ stories: 8, width: 480, greenhouse: 3 })).state.config.house, { floors: 8, stories: 9, width: 480, greenhouse: 9, windows: {} });
     assert.deepEqual((await configure({ floors: 11, width: 480, greenhouse: true })).state.config.house.stories, 12);
     assert.deepEqual((await configure({ floors: 12, width: 480, greenhouse: true })).state.config.house.floors, 11); // 12 floors at most
     assert.equal((await configure(house)).state.config.house.greenhouse, 3);
