@@ -9,6 +9,7 @@ src/                      服务端：Cloudflare Worker + 一个 Durable Object�
   index.ts                Worker 入口（静态资源、X 登录、/api/*、/ws）和 DO：植物、访客、小人、柜台、温室、广播
   feed.ts                 Flower Feed：动态、回复、点赞、举报、删除、个人主页、论坛头像
   avatars.ts              论坛头像的格式和校验（预设 key 或 16×16 手绘），没有依赖，测试可以直接引用
+  profiles.ts             主页昵称和友链的校验，没有依赖
   perks.ts                饮品菜单、挂件图、种子包和温室规则
   templates.ts            花卉、水母、家具模板和季节
 public/                   前端（Worker 以静态资源提供），纯 JS，无构建
@@ -41,7 +42,7 @@ docs/                     本文件、Flower Feed 方案（历史）、视觉重
 
 客户端发给 DO 的消息：`hello` `move` `plant` `water` `claim` `remove` `relocate` `spawn` `poke` `emote` `profile`（小人）`config` `buy` `charms` `grant` `grants` `ping` `feed`
 
-`feed` 的 `op`：`list` `post` `reply` `like` `report` `delete` `profile`（看谁的主页：`of` 传那人的一条动态或回复的 id，不传就是自己）`avatar`（设置论坛头像）
+`feed` 的 `op`：`list` `post` `reply` `like` `report` `delete` `profile`（看谁的主页：`of` 传那人的一条动态或回复的 id，不传就是自己）`save`（编辑资料：`av` 头像、`name` 昵称、`links` 友链，可以只传其中几项）`avatar`（旧接口，只设头像）。挂件仍然走 `charms` 消息。
 
 DO 发给客户端的消息：`welcome` `state` `peer` `self` `spawn` `move` `leave` `emote` `poke` `perks` `grants` `code` `error` `feed-result` `feed-update`
 
@@ -57,6 +58,7 @@ DO 发给客户端的消息：`welcome` `state` `peer` `self` `spawn` `move` `le
 | `perks` / `purchases` / `ledger` | 柜台权益（挂件、种子、温室）、购买记录、花房日志 |
 | `feed_items` / `feed_votes` / `feed_flags` | 动态和回复、点赞、举报 |
 | `feed_avatars` | 每位玩家的论坛头像（2026-11 新增） |
+| `feed_profiles` | 每位玩家在主页上的昵称和友链（2026-11 新增） |
 
 玩家用 `owner` 标识：访客是 `fs_vid` 的哈希，X 用户是 X 账号的哈希。登录 X 时，访客的权益会合并到 X 账号。对外只显示 `#` 加 `owner` 的末 6 位。
 
@@ -67,6 +69,18 @@ DO 发给客户端的消息：`welcome` `state` `peer` `self` `spawn` `move` `le
 - 只能新增：`CREATE TABLE IF NOT EXISTS`、`ALTER TABLE … ADD COLUMN`，不改、不删已有的列和表。
 - 读取旧数据时要有回退：比如没有 `feed_avatars` 记录的旧动态，继续显示发帖时保存的头像。
 - 先在本地（`npm run dev`）和 scratch 店铺（`SHOP_ID=scratch-…`）上验证，再手动部署。
+
+## 楼层和温室
+
+`settings` 里的 `config.house` 是 `{ floors, stories, width, greenhouse }`：`floors` 是普通楼层数；温室永远在它们的上面一层，所以 `stories = floors + 1`，`greenhouse = stories`（1 起算；没有温室时为 0）。`cleanHouse()`（src/index.ts）是唯一的规则来源，前端和原型只读它给出的值。
+
+- 物品用场景坐标 `y` 存放，每层高 70 px。所有 12 层的位置都一直存在，房子矮的时候，上面几层只是暂时不显示，里面的东西不会被删。
+- 普通楼层数改变时，温室所在的那一层会和新高度上的那一层整体互换（`swapStories`），所以温室里的花会跟着温室走，两层的东西都不会丢失或重叠。
+- 旧的设置（`{ stories, greenhouse: 某一层 }`）会自动换算：温室原本在顶楼的，保持不变；在中间某层的，那一层变回普通楼层（里面的花不动），并在顶上新加一层作为温室。
+
+## 种花和装饰
+
+两个入口，同一个编辑器（`openEditor(group)`，在 public/app.js）：「种花」管花和水母，保留季节、种子和温室的规则；「装饰」管家具和固定陈设。两者共用像素画板、调色板、预设和放置逻辑，只是标题、图标、分类、按钮和提示文字不同。服务端的权限和摆放规则没有区分它们。
 
 ## 原型和正式版
 
