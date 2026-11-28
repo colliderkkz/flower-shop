@@ -111,10 +111,16 @@ test("greenhouse rules hold over the real worker's WebSocket protocol", { timeou
     assert.equal(original.length, 22); // three starter flowers and nineteen fixtures
     assert.equal(original.find((p) => p.art === flowers.find((t) => t.key === "lily").art).season, "spring");
 
-    const house = { stories: 8, width: 480, greenhouse: 3 };
+    // two ordinary floors; the greenhouse is always the floor on top of them (here 3F, y = 32)
+    const house = { floors: 2, width: 480, greenhouse: true };
     const open = Object.fromEntries(["flower", "jelly", "furniture"].map((k) => [k, { on: true, draw: true, only: null }]));
     const configure = (h) => owner.config({ ...open, house: h });
-    assert.equal((await configure({ ...house, greenhouse: 99 })).state.config.house.greenhouse, 8);
+    assert.deepEqual(owner.welcome.state.config.house, { floors: 7, stories: 8, width: 320, greenhouse: 8 }); // the default: 8F
+    // settings saved before: a greenhouse on the top floor stays; one lower down gets a new floor on top instead
+    assert.equal((await configure({ stories: 8, width: 480, greenhouse: 99 })).state.config.house.greenhouse, 8);
+    assert.deepEqual((await configure({ stories: 8, width: 480, greenhouse: 3 })).state.config.house, { floors: 8, stories: 9, width: 480, greenhouse: 9 });
+    assert.deepEqual((await configure({ floors: 11, width: 480, greenhouse: true })).state.config.house.stories, 12);
+    assert.deepEqual((await configure({ floors: 12, width: 480, greenhouse: true })).state.config.house.floors, 11); // 12 floors at most
     assert.equal((await configure(house)).state.config.house.greenhouse, 3);
     assert.equal((await guest.config({ house })).code, "owner");
 
@@ -163,6 +169,12 @@ test("greenhouse rules hold over the real worker's WebSocket protocol", { timeou
     assert.equal(grown.state.plants.find((p) => p.id === offId).season, off.season);
     assert.equal((await guest.action({ type: "relocate", id: offId, x: 350, y: 172 })).code, "season");
     assert.equal((await guest.action({ type: "relocate", id: offId, x: 370, y: 32 })).type, "state");
+    // more ordinary floors lift the greenhouse and everything in it; fewer bring it back down
+    const lifted = (await configure({ ...house, floors: 4 })).state;
+    assert.equal(lifted.config.house.greenhouse, 5);
+    assert.equal(lifted.plants.find((p) => p.id === offId).y, 32 - 2 * 70);
+    const lowered = (await configure(house)).state;
+    assert.equal(lowered.plants.find((p) => p.id === offId).y, 32);
     assert.equal((await plant(guest, on.art, 350, 172)).type, "state");
     // Sending a forged season must not change a preset's own season.
     assert.equal((await plant(guest, off.art, 380, 172, { season: current })).code, "season");
@@ -180,10 +192,12 @@ test("greenhouse rules hold over the real worker's WebSocket protocol", { timeou
     await owner.config({ ...open, flower: { on: true, draw: false, only: [on.key] }, house });
     assert.equal((await plant(guest, custom, 410, 172, { season: current })).code, "art");
     assert.equal((await plant(guest, on.art, 410, 172)).type, "state");
-    await configure({ ...house, greenhouse: 0 });
+    // no greenhouse: 3F is an ordinary floor again, and out-of-season flowers have nowhere to go
+    assert.equal((await configure({ ...house, floors: 3, greenhouse: false })).state.config.house.greenhouse, 0);
     assert.equal((await plant(guest, off.art, 410, 32)).code, "season");
     const state = (await configure({ stories: 8, width: 480 })).state;
     assert.equal(state.config.house.greenhouse, 8);
+    assert.equal(state.plants.find((p) => p.id === offId).y, 172 - 7 * 70 + 0); // back in the greenhouse, now 8F
     for (const p of original) assert.ok(state.plants.some((q) => q.id === p.id && q.art === p.art && q.deco === p.deco));
   } finally {
     for (const c of clients) { try { c.ws.close(); } catch {} }

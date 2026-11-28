@@ -1,5 +1,6 @@
 import { TEMPLATES } from "./templates";
 import { cleanAv } from "./avatars";
+import { cleanLinks, cleanName } from "./profiles";
 
 type Identity = {owner: string; name: string; handle?: string; isOwner?: boolean};
 type Flower = {id: number; art: string; kind: string; status: string; pot: number; plantedBy: string; y: number};
@@ -16,7 +17,8 @@ export function initFeed(sql: SqlStorage) {
     CREATE INDEX IF NOT EXISTS feed_author ON feed_items(author,at);
     CREATE TABLE IF NOT EXISTS feed_votes (post INTEGER, actor TEXT, PRIMARY KEY(post,actor));
     CREATE TABLE IF NOT EXISTS feed_flags (post INTEGER, actor TEXT, PRIMARY KEY(post,actor));
-    CREATE TABLE IF NOT EXISTS feed_avatars (owner TEXT PRIMARY KEY, av TEXT NOT NULL, at INTEGER NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS feed_avatars (owner TEXT PRIMARY KEY, av TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS feed_profiles (owner TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', links TEXT NOT NULL DEFAULT '[]', at INTEGER NOT NULL);`);
 }
 
 // shownOf(owner): the drink charms that player hangs on their profile (perks.shown)
@@ -32,9 +34,20 @@ export function handleFeed(sql: SqlStorage, who: Identity, data: Record<string, 
     if (!avatars.has(author)) avatars.set(author, sql.exec<{av: string}>("SELECT av FROM feed_avatars WHERE owner=?", author).toArray()[0]?.av ?? "");
     return avatars.get(author) || fallback;
   };
+  // the name and friend links someone saved on their profile; their latest name wins over a post's snapshot
+  const profiles = new Map<string, {name: string; links: {name: string; url: string}[]}>();
+  const profileOf = (author: string) => {
+    if (!profiles.has(author)) {
+      const r = sql.exec<{name: string; links: string}>("SELECT name, links FROM feed_profiles WHERE owner=?", author).toArray()[0];
+      let links: {name: string; url: string}[] = [];
+      try { links = cleanLinks(JSON.parse(r?.links ?? "[]")) ?? []; } catch {}
+      profiles.set(author, {name: r?.name ?? "", links});
+    }
+    return profiles.get(author)!;
+  };
   function item(row: Row) {
     return {id: row.id, at: row.at, text: row.body, author: {id: row.author === owner ? "me" : "#" + row.author.slice(-6),
-      name: row.name, handle: row.handle, av: avatarOf(row.author, row.av)}};
+      name: profileOf(row.author).name || row.name, handle: row.handle, av: avatarOf(row.author, row.av)}};
   }
   function postsBy(author: string, before: number) {
     const selected = sql.exec<Row>("SELECT * FROM feed_items WHERE parent=0 AND id<? AND (?='' OR author=?) ORDER BY id DESC LIMIT 21", before, author, author).toArray();
@@ -61,11 +74,28 @@ export function handleFeed(sql: SqlStorage, who: Identity, data: Record<string, 
     const before = Number(data.before) || Number.MAX_SAFE_INTEGER;
     const self = author === owner;
     return {profile: {
-      author: {id: self ? "me" : "#" + author.slice(-6), name: self ? who.name : latest?.name ?? "路人",
+      author: {id: self ? "me" : "#" + author.slice(-6), name: profileOf(author).name || (self ? who.name : latest?.name ?? "路人"),
         handle: self ? who.handle || "" : latest?.handle ?? "", av: avatarOf(author, latest?.av ?? "")},
       charms: shownOf(author),
-      links: [], // friend links: shown as an empty section until players can add them
+      links: profileOf(author).links,
     }, ...postsBy(author, before)};
+  }
+  if (op === "save") {
+    // my profile, all at once: any of avatar, name and friend links (charms go through the "charms" message)
+    const av = data.av === undefined ? undefined : cleanAv(data.av);
+    if (av === "") throw Error("这个头像用不了，换一个试试");
+    const name = data.name === undefined ? undefined : cleanName(data.name);
+    if (name === "") throw Error("昵称不能为空");
+    const links = data.links === undefined ? undefined : cleanLinks(data.links);
+    if (links === null) throw Error("友链需要名称和 http(s) 开头的地址，最多 8 条");
+    const now = Date.now();
+    if (av !== undefined) sql.exec("INSERT INTO feed_avatars(owner,av,at) VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET av=excluded.av, at=excluded.at", owner, av, now);
+    if (name !== undefined || links !== undefined) {
+      const cur = profileOf(owner);
+      sql.exec("INSERT INTO feed_profiles(owner,name,links,at) VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET name=excluded.name, links=excluded.links, at=excluded.at",
+        owner, name ?? cur.name, JSON.stringify(links ?? cur.links), now);
+    }
+    return {};
   }
   if (op === "avatar") {
     const av = cleanAv(data.av);

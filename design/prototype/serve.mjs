@@ -37,14 +37,19 @@ function mockState() {
   const spots = [[160,172],[180,172],[200,172],[220,172],[270,172],[150,102],[175,102],[200,102],[230,102],[260,102],[60,102],[40,172],[160,32],[190,32],[215,32],[250,32],[60,32],[170,-38],[210,-38]];
   const names = ["小葵", "momo", "夜猫子", "阿蓝", "Rin", "豆豆", "路人", "茉莉", "Kai"];
   spots.forEach(([x, y], i) => fl(keys[i % keys.length], x, y, { plantedBy: names[i % names.length], status: i % 5 === 3 ? "sprout" : i % 7 === 4 ? "seed" : "bloom", pot: i % 4, water: i % 3, note: i % 3 === 0 ? "今天也要好好长大" : "" }));
-  P({ kind: "jelly", art: templateArt(TEMPLATES.find((x) => x.kind === "jelly").key), x: 200, y: 140 });
-  return { plants, ledger: [], stats: { seeds: 128, claimed: 31, online: 4 },
-    config: { flower: { on: true, draw: true, only: null }, jelly: { on: true, draw: true, only: null }, furniture: { on: true, draw: true, only: null }, house: { stories: 8, width: 320, greenhouse: 8 } },
+  // jellyfish live in tanks (src/jellies.ts): the built-in tank has the shop's own and two adopted ones
+  const tank = plants.find((p) => p.deco === "tank");
+  const J = (id, name, key, adopter, keeper, daysAgo, mood, fullness) => ({ id, tank: tank.id, name, species: key, art: templateArt(key),
+    adopter, handle: "", keeper, adoptedAt: now - daysAgo * 86_400_000, status: "calm", mood, fullness });
+  const jellies = [J(1, "小粉", "jelly-pink", "花铺", "", 30, 80, 80), J(2, "月月", "jelly-moon", "小葵", "a0001", 6, 90, 70), J(3, "灯灯", "jelly-lantern", "阿蓝", "d0004", 2, 60, 85)];
+  return { plants, jellies, tanks: { [tank.id]: 4 }, ledger: [], stats: { seeds: 128, claimed: 31, online: 4 },
+    config: { flower: { on: true, draw: true, only: null }, jelly: { on: true, draw: true, only: null }, furniture: { on: true, draw: true, only: null }, house: { floors: 7, stories: 8, width: 320, greenhouse: 8 } },
     serverTime: now };
 }
 
 const MOCK_JS = () => `window.__MOCK_STATE__ = ${JSON.stringify(mockState())};
 window.__MOCK_DRINKS__ = ${JSON.stringify(DRINKS_MENU)};
+window.__MOCK_JELLY_PRESETS__ = ${JSON.stringify(TEMPLATES.filter((t) => t.kind === "jelly").map((t) => ({ key: t.key, name: t.name, art: t.art })))};
 ` + fs.readFileSync(path.join(here, "mock-server.js"), "utf8");
 
 // the production page, with the mock data layer loaded before app.js

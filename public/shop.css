@@ -437,3 +437,37 @@ html.night .cafe-item .ci-art, html.night .cafe-item .ci-tag { --px-ink: #2b2530
 /* owner panel: greenhouse passes */
 .own-gh { margin-bottom: 10px; line-height: 16px; }
 .own-gh-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+
+/* ---------------------------------------------------------------
+   The jellyfish tank: the tank enlarged on top, its jellyfish below
+   --------------------------------------------------------------- */
+#editor[data-for="tank"] { width: 340px; }
+.tank-stage { display: flex; justify-content: center; margin: 2px 0 10px; }
+.tank-view { display: block; width: 288px; height: 180px; max-width: 100%; height: auto; aspect-ratio: 96 / 60; image-rendering: pixelated; cursor: var(--cur-hand, pointer); }
+.tank-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; line-height: 16px; color: var(--ink); }
+.tank-list { display: flex; flex-direction: column; gap: 4px; max-height: 210px; overflow-y: auto; }
+.tank-j { display: grid; grid-template-columns: 28px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left;
+  padding: 4px 8px; border: 0; background: var(--paper-2); box-shadow: inset 0 0 0 2px var(--paper-3); color: var(--ink); font: inherit; cursor: pointer; }
+.tank-j:hover, .tank-j:focus-visible { box-shadow: inset 0 0 0 2px var(--blue-lo); }
+.tank-j .tj-art { grid-row: span 2; }
+.tank-j .tj-name { line-height: 16px; }
+.tank-j .tj-sub { line-height: 14px; font-size: 12px; }
+.tj-art canvas, .td-art canvas { display: block; image-rendering: pixelated; }
+.tj-art canvas { width: 22px; height: 36px; }
+.tank-empty { margin: 4px 0; line-height: 16px; }
+.tank-pending { margin-top: 10px; padding: 6px 8px; background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); color: #26221e; line-height: 16px; }
+.tank-pending .tp-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.tank-pending .tp-row > span:nth-child(2) { flex: 1; }
+.tank-detail { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.td-art { padding: 4px; background: #c7e8f1; box-shadow: inset 0 0 0 2px var(--ink); }
+.td-art canvas { width: 44px; height: 72px; }
+.td-title { font-weight: normal; font-size: 16px; line-height: 20px; color: var(--ink); }
+.td-name { display: flex; flex-direction: column; gap: 2px; line-height: 16px; }
+.td-name > span { display: flex; gap: 4px; }
+.td-name .inp { flex: 1; min-width: 0; }
+.td-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; margin: 6px 0 0; line-height: 16px; }
+.td-facts dt { color: var(--muted); }
+.td-facts dd { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--ink); }
+.td-facts .meter i { width: 6px; height: 8px; }
+.td-move { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; line-height: 16px; }
+.td-move select { font: inherit; border: 2px solid var(--ink); background: var(--panel); color: var(--ink); max-width: 100%; }

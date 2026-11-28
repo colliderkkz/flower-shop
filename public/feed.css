@@ -421,6 +421,21 @@ html.feed-open .composer-layer.on-feed { place-items: center end; padding-right:
 .avwin .avw-src { color: var(--muted); }
 .avwin .foot .sp { margin-right: auto; }
 .avwin .hint.ok { color: var(--ink-2); }
+/* 编辑资料: four sections in one window */
+.avwin .pe-pane[hidden] { display: none; }
+.avwin .pe-pane { display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.avwin .pe-modes { display: flex; gap: 4px; }
+.avwin .pe-pane > .pb { align-self: flex-start; }
+.avwin .pe-modes .tog[aria-pressed="true"] { background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); }
+.avwin .pe-field { display: flex; flex-direction: column; gap: 4px; font: 12px/16px var(--font-px); color: var(--ink); }
+.avwin .pe-note { margin: 0; font: 12px/16px var(--font-px); }
+.avwin .pe-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.avwin .pe-links li { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 4px; align-items: center; }
+.avwin .pe-links li.pe-empty { display: block; font: 12px/16px var(--font-px); }
+.avwin .pe-links .pin { min-width: 0; height: 30px; padding: 4px 6px; }
+.avwin .pe-link-keys { display: flex; gap: 2px; }
+.avwin .charm-grid .cg { cursor: pointer; }
+@media (max-width: 420px) { .avwin .pe-links li { grid-template-columns: 1fr; } }
 .composer .av-draw { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 2px solid var(--muted); background: var(--paper, #fffaf0); }
 .composer .av-draw[hidden] { display: none; }
 .composer .avd-main { display: flex; gap: 10px; align-items: flex-start; }
@@ -517,7 +532,9 @@ html.feed-open .feed-peek { display: none; }
 .prof-h { padding: 8px 12px 4px; font: 12px/16px var(--font-px); color: var(--muted); border-top: 2px dashed var(--paper-3); }
 .links-empty { margin: 0; padding: 4px 12px 12px; font: 12px/18px var(--font-px); color: var(--ink-2); }
 .prof-links .links { list-style: none; margin: 0; padding: 4px 12px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
-.prof-links .links a { font: 12px/18px var(--font-px); color: var(--ink); }
+.prof-links .links { flex-direction: column; gap: 2px; }
+.prof-links .links a { display: inline-flex; align-items: center; gap: 4px; font: 12px/18px var(--font-px); color: var(--ink); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
+.prof-links .links a:hover { color: var(--sun-deep); }
 
 /* the stage: a sky-ish wall with a wooden rail; charms hang below it */
 .charm-stage {
@@ -556,11 +573,7 @@ html.night .charm-stage { background: linear-gradient(180deg, #1d2450 0, #262c58
 @keyframes charm-drop { from { transform: translateY(-46px); } to { transform: none; } }
 
 .prof-id { position: relative; display: flex; align-items: flex-end; gap: 10px; margin-top: -20px; z-index: 2; }
-.prof-id > .avatar, .prof-av .avatar { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--paper); }
-.prof-av { position: relative; border: 0; padding: 0; background: none; cursor: pointer; }
-.prof-av-pen { position: absolute; right: -8px; top: -8px; display: grid; place-items: center; width: 18px; height: 18px; background: var(--sun-hi); box-shadow: 0 0 0 2px var(--ink); }
-.prof-av:hover .prof-av-pen, .prof-av:focus-visible .prof-av-pen { background: var(--sun-lo); }
-.prof-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; font: 12px/16px var(--font-px); padding-bottom: 2px; }
+.prof-id > .avatar { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--paper); }
 .prof-name > b { font-weight: normal; font-size: 16px; color: var(--ink); }
 .prof-name .uid { color: var(--muted); }
 .prof-stats { flex-basis: 100%; display: flex; gap: 12px; color: var(--muted); }

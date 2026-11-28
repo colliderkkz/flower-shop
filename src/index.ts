@@ -1,4 +1,8 @@
 import { initFeed, handleFeed } from "./feed";
+import {
+  JellyError, handleJelly, initJellies, isTank, migrateLegacyJellies, migratedPlantIds, readJellies, seedShopJelly, tankBusy,
+  tankCapacities, type Sql,
+} from "./jellies";
 import { DurableObject } from "cloudflare:workers";
 import { ART_LEN, FIXTURES, KINDS, TEMPLATES, isFixture, isSeason, seasonAt, templateArt, type Kind } from "./templates";
 import {
@@ -49,7 +53,7 @@ interface Plant {
 }
 
 interface LedgerEntry {
-  kind: "plant" | "water" | "claim";
+  kind: "plant" | "water" | "claim" | "adopt";
   actor: string;
   target: string;
   at: number;
@@ -80,7 +84,8 @@ interface Peer {
 // Pots go anywhere on the walls or floors of the multi-story shop.
 // (x, y) is the centre of the pot's bottom edge in scene pixels, with 1F ground at FLOOR_Y = 172
 // and each story rising by STORY_H = 70 px (1F: 172, 2F: 102, 3F: 32, 4F: -38, ...).
-// The owner sets the house size: `stories` floors, `width` scene pixels wide (the right wall moves).
+// The owner sets the house size: `floors` ordinary floors and `width` scene pixels wide (the right wall moves).
+// The greenhouse, when there is one, is its own floor on top of them, so `stories` (all floors) = floors + 1.
 // Keep this block identical to the one in public/app.js.
 const FLOOR_Y = 172;
 const STORY_H = 70;
@@ -89,11 +94,14 @@ const POT_H = 29;
 const CEIL = 66; // a story's ceiling, above its floor
 const MAX_PLANTS = 100;
 interface House {
-  stories: number;
+  floors: number; // ordinary floors, 1F upwards
+  stories: number; // every floor of the house, the greenhouse included
   width: number;
-  greenhouse: number; // the floor (1 = 1F) where flowers grow out of season; 0 = no greenhouse
+  greenhouse: number; // the greenhouse floor (1 = 1F): always the top floor, stories; 0 = no greenhouse
 }
-const HOUSE = { stories: 8, width: 320, minStories: 2, maxStories: 12, minWidth: 200, maxWidth: 480 };
+const HOUSE = { floors: 7, width: 320, maxStories: 12, minWidth: 200, maxWidth: 480 };
+// the story (0 = 1F) the greenhouse uses: right above the ordinary floors, even while it is switched off
+const greenhouseStory = (h: House) => h.floors;
 
 // Everything in the shop is a box standing on (x, y), the centre of its bottom edge.
 // Pots, jellyfish and drawn furniture are POT_W x POT_H; built-in pieces have their own size.
@@ -207,14 +215,26 @@ function cleanHouse(input: unknown): House {
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n / step) * step)) : def;
   };
-  const out: House = {
-    stories: pick(h.stories, HOUSE.minStories, HOUSE.maxStories, HOUSE.stories, 1),
-    width: pick(h.width, HOUSE.minWidth, HOUSE.maxWidth, HOUSE.width, 10),
-    greenhouse: 0,
-  };
-  // the top floor unless the owner picked another (or none); never above the roof
-  out.greenhouse = pick(h.greenhouse, 0, out.stories, out.stories, 1);
-  return out;
+  const width = pick(h.width, HOUSE.minWidth, HOUSE.maxWidth, HOUSE.width, 10);
+  let floors: number;
+  let on: boolean;
+  if (h.floors !== undefined) {
+    on = h.greenhouse === true || Number(h.greenhouse) > 0;
+    floors = pick(h.floors, on ? 1 : 2, HOUSE.maxStories - (on ? 1 : 0), HOUSE.floors, 1);
+  } else if (h.stories !== undefined || h.greenhouse !== undefined) {
+    // saved before the greenhouse became the top floor: `stories` floors, greenhouse = any floor number or 0
+    const stories = pick(h.stories, 2, HOUSE.maxStories, HOUSE.floors + 1, 1);
+    const g = pick(h.greenhouse, 0, stories, stories, 1);
+    on = g > 0;
+    // top floor: it stays where it is. A lower floor stays an ordinary room (its flowers stay put) and the
+    // greenhouse gets a new floor on top, unless the house is already as tall as it can be.
+    floors = !on ? stories : g === stories ? stories - 1 : Math.min(stories, HOUSE.maxStories - 1);
+  } else {
+    on = true;
+    floors = HOUSE.floors;
+  }
+  const stories = floors + (on ? 1 : 0);
+  return { floors, stories, width, greenhouse: on ? stories : 0 };
 }
 
 // out-of-season flowers only grow in the greenhouse
@@ -266,6 +286,14 @@ export class FlowerShopDO extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.initSchema();
       initFeed(this.ctx.storage.sql);
+      // jellyfish live in tanks now: the old floating ones move in (or wait for a tank), once and losslessly
+      initJellies(this.jsql);
+      this.ctx.storage.transactionSync(() => {
+        const all = this.readPlants(true);
+        const tanks = all.filter((p) => isTank(p.deco));
+        migrateLegacyJellies(this.jsql, all, tanks);
+        seedShopJelly(this.jsql, tanks);
+      });
     });
   }
 
@@ -517,9 +545,17 @@ export class FlowerShopDO extends DurableObject<Env> {
     ws.send(JSON.stringify({ type: "grants", list }));
   }
 
-  private readPlants(): Plant[] {
+  private get jsql(): Sql {
+    return this.ctx.storage.sql as unknown as Sql;
+  }
+
+  // every piece in the shop; the floating jellyfish that now live in tanks stay stored but are left out
+  // unless `all` is asked for (see src/jellies.ts)
+  private readPlants(all = false): Plant[] {
+    const moved = all ? null : migratedPlantIds(this.jsql);
     return this.sql<Record<string, SqlStorageValue>>("SELECT * FROM plants ORDER BY id ASC")
       .toArray()
+      .filter((r) => !moved || !moved.has(r.id as number))
       .map((r) => ({
         id: r.id as number,
         kind: ((r.kind as string) || "flower") as Kind,
@@ -542,6 +578,17 @@ export class FlowerShopDO extends DurableObject<Env> {
       }));
   }
 
+  // trade everything on story a (0 = 1F) for everything on story b, keeping each item's place in its room
+  private swapStories(a: number, b: number) {
+    if (a === b) return;
+    const d = (b - a) * STORY_H;
+    for (const r of this.sql<{ id: number; y: number }>("SELECT id, y FROM plants").toArray()) {
+      const k = Math.floor((FLOOR_Y - r.y) / STORY_H);
+      if (k === a) this.sql("UPDATE plants SET y = ? WHERE id = ?", r.y - d, r.id);
+      else if (k === b) this.sql("UPDATE plants SET y = ? WHERE id = ?", r.y + d, r.id);
+    }
+  }
+
   private readConfig(): ShopConfig {
     const row = this.sql<{ val: string }>("SELECT val FROM settings WHERE key = 'config'").toArray()[0];
     try {
@@ -558,8 +605,11 @@ export class FlowerShopDO extends DurableObject<Env> {
     const meta = new Map(
       this.sql<{ key: string; val: number }>("SELECT key, val FROM meta").toArray().map((m) => [m.key, m.val])
     );
+    const plants = this.readPlants();
     return {
-      plants: this.readPlants(),
+      plants,
+      jellies: readJellies(this.jsql),
+      tanks: tankCapacities(this.jsql, plants.filter((p) => isTank(p.deco))),
       ledger,
       stats: {
         seeds: meta.get("total_seeds") ?? 0,
@@ -645,6 +695,8 @@ export class FlowerShopDO extends DurableObject<Env> {
       if (now - peer.lastPlantAt < 4000) return this.fail(ws, "slow");
       const deco = isFixture(data.deco) ? data.deco : "";
       const kind = deco ? "furniture" : (KINDS as readonly string[]).includes(data.kind as string) ? (data.kind as Kind) : "flower";
+      // jellyfish are adopted into a tank now ({ type: "jelly", op: "adopt" }), not put in the air
+      if (kind === "jelly") return this.fail(ws, "jelly");
       // the owner may add anything; visitors follow the owner's settings
       const rule = peer.isOwner ? { on: true, draw: true, only: null } : this.readConfig()[kind];
       if (!rule.on) return this.fail(ws, "off");
@@ -676,13 +728,15 @@ export class FlowerShopDO extends DurableObject<Env> {
       const pot = kind === "flower" && Number.isInteger(Number(data.pot)) ? Math.min(3, Math.max(0, Number(data.pot))) : 0;
       const note = cleanText(data.note, "", 24);
 
-      const count = this.sql<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM plants").one().cnt;
+      // jellyfish rows kept from before tanks (now in jellies) don't take up room in the shop
+      const COUNT_SHOWN = "SELECT COUNT(*) AS cnt FROM plants WHERE id NOT IN (SELECT legacy_plant_id FROM jellies WHERE legacy_plant_id IS NOT NULL)";
+      const count = this.sql<{ cnt: number }>(COUNT_SHOWN).one().cnt;
       if (count >= MAX_PLANTS) {
         // The shop cat takes home the oldest unclaimed bloom to make room.
         this.sql(
           "DELETE FROM plants WHERE id = (SELECT id FROM plants WHERE kind = 'flower' AND status = 'bloom' ORDER BY planted_at ASC LIMIT 1)"
         );
-        if (this.sql<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM plants").one().cnt >= MAX_PLANTS) {
+        if (this.sql<{ cnt: number }>(COUNT_SHOWN).one().cnt >= MAX_PLANTS) {
           return this.fail(ws, "full");
         }
       }
@@ -736,6 +790,8 @@ export class FlowerShopDO extends DurableObject<Env> {
       if (!plant) return this.fail(ws, "gone");
       const mine = !!peer.owner && plant.owner === peer.owner;
       if (!mine && !peer.isOwner) return this.fail(ws, "owner");
+      // a tank with jellyfish in it stays until they have moved to another tank
+      if (isTank(plant.deco) && tankBusy(this.jsql, plant.id)) return this.fail(ws, "tank-busy");
       this.sql("DELETE FROM plants WHERE id = ?", plant.id);
       event = { kind: "remove", actor: peer.sid, id: plant.id };
     }
@@ -1016,7 +1072,13 @@ export class FlowerShopDO extends DurableObject<Env> {
       case "config": {
         if (!peer.isOwner) return this.fail(ws, "owner");
         const config = cleanConfig(data.config);
-        this.sql("INSERT OR REPLACE INTO settings (key, val) VALUES ('config', ?)", JSON.stringify(config));
+        const before = this.readConfig().house;
+        this.ctx.storage.transactionSync(() => {
+          // more or fewer ordinary floors: the greenhouse floor swaps places with the floor at its new height,
+          // so its flowers move up or down with it and nothing is lost or lands on top of something else
+          this.swapStories(greenhouseStory(before), greenhouseStory(config.house));
+          this.sql("INSERT OR REPLACE INTO settings (key, val) VALUES ('config', ?)", JSON.stringify(config));
+        });
         this.broadcast({ type: "state", state: this.readState() });
         // a smaller house moves anyone left outside it back in
         for (const s of this.ctx.getWebSockets()) {
@@ -1027,6 +1089,32 @@ export class FlowerShopDO extends DurableObject<Env> {
           if (o.x === x && o.y === y) continue;
           s.serializeAttachment(o);
           this.broadcast({ type: "move", sid: o.sid, x: o.x, y: o.y });
+        }
+        return;
+      }
+      case "jelly": {
+        // adopt a jellyfish into a tank, name it, or move it to another tank (src/jellies.ts)
+        const now = Date.now();
+        if (now - peer.lastActAt < 600) return this.fail(ws, "slow");
+        peer.lastActAt = now;
+        ws.serializeAttachment(peer);
+        let art: string | null = null;
+        if (data.op === "adopt") {
+          const rule = peer.isOwner ? { on: true, draw: true, only: null } : this.readConfig().jelly;
+          if (!rule.on) return this.fail(ws, "off");
+          art = validArt(data.art);
+          if (art && !rule.draw && !TEMPLATES.some((t) => t.kind === "jelly" && t.art === art && (!rule.only || rule.only.includes(t.key)))) {
+            return this.fail(ws, "art");
+          }
+        }
+        try {
+          const tanks = this.readPlants().filter((p) => isTank(p.deco));
+          const r = this.ctx.storage.transactionSync(() => handleJelly(this.jsql, peer, data, tanks, art));
+          if (r.op === "adopt") this.addLedger("adopt", peer.name, r.name);
+          this.broadcast({ type: "state", state: this.readState(), event: { kind: "jelly", op: r.op, id: r.id, actor: peer.sid } });
+        } catch (error) {
+          if (error instanceof JellyError) return this.fail(ws, error.message);
+          throw error;
         }
         return;
       }

@@ -95,7 +95,8 @@
     return m >= 2 && m <= 4 ? "spring" : m >= 5 && m <= 7 ? "summer" : m >= 8 && m <= 10 ? "autumn" : "winter";
   }
   const nowSeason = () => seasonAt(Date.now());
-  // the greenhouse floor (1 = 1F), 0 for none; the top floor unless the owner picked another
+  // the greenhouse floor (1 = 1F), 0 for none: always the top floor, above the owner's ordinary floors
+  // (house.floors); the server keeps it there (cleanHouse in src/index.ts)
   function greenhouseFloor() {
     const h = shop.config && shop.config.house;
     return h && Number.isInteger(h.greenhouse) ? h.greenhouse : MAX_STORIES;
@@ -1023,8 +1024,8 @@
       }
     }
     if (T.key !== "shop" && T.key !== "green") { R(c, l, fy - 3, r - l, 3, T.base); R(c, l, fy - 4, r - l, 1, T.pat); }
-    // the floor's plaque, right of the stairs
-    if (k > 0) {
+    // the floor's plaque, right of the stairs; the greenhouse on top has its own sign instead of a number
+    if (k > 0 && T.key !== "green") {
       const n = String(k + 1) + "F";
       const w = n.length * 4 + 3;
       R(c, 134, top + 4 + (k >= topStory ? 4 : 0), w, 9, "#4f6fae"); R(c, 135, top + 5 + (k >= topStory ? 4 : 0), w - 2, 7, "#6d8fd0");
@@ -1370,7 +1371,7 @@
       // each floor dresses its window its own way (inside the window's own box)
       if (c === g) dressWindow(c, themeAt(storyOf(p.y)).key, now);
     } },
-    tank: { x0: 96, y0: 66, draw(c, now) {
+    tank: { x0: 96, y0: 66, draw(c, now, p) {
       R(c, 90, 52, 13, 1, INK);
       R(c, 89, 53, 1, 12, INK);
       R(c, 103, 53, 1, 12, INK);
@@ -1378,17 +1379,8 @@
       R(c, 90, 53, 13, 12, "#eaf6f9");
       R(c, 90, 56, 13, 9, "#c7e8f1");
       R(c, 91, 57, 1, 4, "#ffffff");
-      {
-        const kick = Math.max(0, jellyKick - now) / 600;
-        const jx = 96 + Math.round(Math.sin(now / 1300) * 2);
-        const jy = 59 + Math.round(Math.sin(now / 700) * 1.5 - kick * 3);
-        R(c, jx - 2, jy, 5, 2, "#ffb3d1");
-        R(c, jx - 1, jy - 1, 3, 1, "#ffd6e6");
-        const ph = Math.floor(now / 300) % 2;
-        R(c, jx - 2, jy + 2 + ph, 1, 2, "#ff8fab");
-        R(c, jx, jy + 2, 1, 3, "#ff8fab");
-        R(c, jx + 2, jy + 3 - ph, 1, 2, "#ff8fab");
-      }
+      // the jellyfish living in this tank (state.jellies), each a little swimmer in its own colours
+      drawTankSwimmers(c, now, p);
     } },
     board: { x0: 53, y0: 94, draw(c, now, p) {
       const boardHover = hover && hover.kind === "prop" && hover.p === p;
@@ -1887,7 +1879,7 @@
     a.bubble = text;
     a.bubbleUntil = performance.now() + 3500;
   }
-  const greenhouseHint = () => (greenhouseFloor() ? `反季花请放在 ${greenhouseFloor()} 楼温室` : "温室尚未开放，反季花暂时无法摆放");
+  const greenhouseHint = () => (greenhouseFloor() ? "反季花请放在顶楼温室" : "温室尚未开放，反季花暂时无法摆放");
 
   // ---------- perks: what I bought at the counter (the server keeps it; see src/perks.ts) ----------
   let menu = null; // /api/drinks
@@ -1925,7 +1917,7 @@
     if (m.itemKind === "flower" && m.season && m.season !== nowSeason()) sayMine(greenhouseHint());
     mode = m;
     mode.ghost = null;
-    $("#b-plant").classList.add("on");
+    $(GROUPS[groupOf(m.itemKind || "flower")].btn).classList.add("on");
     cv.style.touchAction = "none"; // fingers drag the flower instead of scrolling the page
   }
 
@@ -1934,6 +1926,7 @@
     if (mode && mode.carry) { const a = myAvatar(); if (a) a.carry = null; }
     mode = null;
     $("#b-plant").classList.remove("on");
+    $("#b-decor").classList.remove("on");
     cv.style.touchAction = "";
   }
 
@@ -2082,7 +2075,7 @@
       : `<span>${esc(p.plantedBy || "路人")}</span>`;
     const facts = [
       flower || p.plantedBy ? `<div>${PX.icon("plant", 12)}<span class="who">${who}</span> 种的</div>` : "",
-      p.season ? `<div>${PX.icon("sun", 12)}${SEASON_NAMES[p.season]}季花 · ${floor}F${floor === greenhouseFloor() ? " 温室" : ""}</div>` : `<div>${PX.icon("pin", 12)}${floor}F</div>`,
+      p.season ? `<div>${PX.icon("sun", 12)}${SEASON_NAMES[p.season]}季花 · ${floor === greenhouseFloor() ? "顶楼温室" : floor + "F"}</div>` : `<div>${PX.icon("pin", 12)}${floor === greenhouseFloor() ? "顶楼温室" : floor + "F"}</div>`,
       p.claimedBy ? `<div>${PX.icon("heart", 12)}${esc(p.claimedBy)} 认领了</div>` : "",
     ].join("");
     pop.innerHTML = `
@@ -2104,6 +2097,7 @@
           ${flower ? `<button class="pb ${p.status === "bloom" ? "blue" : "sage"} wide" data-a="water">${PX.icon("water", 12)}浇水</button>` : ""}
           ${flower && p.status === "bloom" && !mine && !p.claimedBy ? `<button class="pb sun wide" data-a="claim">${PX.icon("heart", 12)}认领</button>` : ""}
           ${flower ? `<button class="pb sage sq" data-a="share" aria-label="分享到 Flower Feed" title="分享到 Flower Feed">${PX.icon("feed", 12)}</button>` : ""}
+          ${p.deco === "tank" ? `<button class="pb blue wide" data-a="tank">${PX.icon("jelly", 12)}看看水母</button>` : ""}
           ${movable ? `<button class="pb sq" data-a="move" aria-label="挪位置" title="挪位置">${PX.icon("back", 12)}</button>` : ""}
           ${removable ? `<button class="pb rose sq" data-a="remove" aria-label="移除" title="移除">${PX.icon("trash", 12)}</button>` : ""}
         </div>` : ""}
@@ -2116,6 +2110,7 @@
       if (!btn) return;
       const a = btn.dataset.a;
       const cur = shop.plants.find((q) => q.id === p.id);
+      if (a === "tank") { closePop(); openTank(cur || p); return; }
       if (a === "share") { if (window.FlowerFeed) window.FlowerFeed.share(cur || p, { name: title, no, rare: tpl && tpl.rare, floor }); closePop(); return; }
       closePop();
       if (!cur) return;
@@ -2133,6 +2128,7 @@
     const a = `<b>${esc(e.actor)}</b>`;
     const t = `<b>${esc(e.target || "路人")}</b>`;
     if (e.kind === "plant" && e.target === "jelly") return `${ico("seed")} ${a} 放了一只水母`;
+    if (e.kind === "adopt") return `${ico("seed")} ${a} 认养了水母 ${t}`;
     if (e.kind === "plant" && e.target === "furniture") return `${ico("seed")} ${a} 搬来一件家具`;
     if (e.kind === "plant") return `${ico("seed")} ${a} 种下一盆花`;
     if (e.kind === "water") return e.actor === e.target ? `${ico("drop")} ${a} 给自己的花浇了水` : `${ico("drop")} ${a} 给 ${t} 的花浇了水`;
@@ -2238,16 +2234,31 @@
     return KINDS.filter((k) => ruleOf(k).on && (ruleOf(k).draw || presetsOf(k).length));
   }
 
-  // ---------- add-something editor ----------
-  const ed = { kind: store.get("fs_kind", "flower"), art: null, color: 3, pot: 0, drawing: false, erase: false, preset: null, deco: null, season: null };
+  // ---------- add-something editors: 种花 (flowers, jellyfish) and 装饰 (furniture) ----------
+  // Two windows with their own button, title and wording; the board, palette, presets and placing are shared.
+  const GROUPS = {
+    plant: { kinds: ["flower"], btn: "#b-plant", icon: "plant", tone: "t-sage", title: "种点什么", sub: "PLANT", place: "放进花铺", note: "字条" },
+    // opened from a jellyfish tank: pick or draw a jellyfish and name it; it goes straight into that tank
+    adopt: { kinds: ["jelly"], btn: "#b-decor", icon: "jelly", tone: "", title: "认养水母", sub: "ADOPT", place: "认养进这个缸", note: "给水母起个名字" },
+    decor: { kinds: ["furniture"], btn: "#b-decor", icon: "decor", tone: "t-sun", title: "摆点装饰", sub: "DECOR", place: "摆进花铺", note: "给它起个名字" },
+  };
+  const groupOf = (kind) => (GROUPS.decor.kinds.includes(kind) ? "decor" : "plant"); // what is placed by hand
+  const addableIn = (group) => addableKinds().filter((k) => GROUPS[group].kinds.includes(k));
+  const lastPlantKind = store.get("fs_kind", "flower");
+  const ed = { group: "plant", kind: GROUPS.plant.kinds.includes(lastPlantKind) ? lastPlantKind : "flower", art: null, color: 3, pot: 0, drawing: false, erase: false, preset: null, deco: null, season: null };
 
-  function openEditor() {
+  function openEditor(group = ed.group) {
     closePop();
     closeEmotes();
     if (mode) stopPlacing();
-    const kinds = addableKinds();
+    const kinds = addableIn(group);
     if (!kinds.length) return;
-    if (!kinds.includes(ed.kind)) ed.kind = kinds[0];
+    const G = GROUPS[group];
+    if (group !== ed.group || !kinds.includes(ed.kind)) {
+      const remembered = group === "plant" ? store.get("fs_kind", "flower") : "furniture";
+      ed.kind = kinds.includes(remembered) ? remembered : kinds[0];
+    }
+    ed.group = group;
     const kind = ed.kind;
     const draw = ruleOf(kind).draw;
     const presets = presetsOf(kind);
@@ -2269,7 +2280,7 @@
     ed.preset = ed.deco || (artPresets.find((t) => t.art === start) || {}).key || null;
     const rows = kind === "flower" ? ART_H + 7 : ART_H;
     editor.innerHTML = `
-      <div class="pw-title t-sage"><span class="pw-badge">${PX.icon("plant", 18)}</span><span class="pw-name">种点什么</span><span class="pw-sub">PLANT</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="ed-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
+      <div class="pw-title ${G.tone}"><span class="pw-badge">${PX.icon(G.icon, 18)}</span><span class="pw-name">${G.title}</span><span class="pw-sub">${G.sub}</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="ed-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
       ${kinds.length > 1 ? `<div class="ed-kinds">${kinds.map((k) =>
         `<button class="tog ${k === kind ? "on" : ""}" data-k="${k}">${KIND_NAMES[k]}</button>`).join("")}</div>` : ""}
       <div class="ed-tpl" id="ed-tpl"></div>
@@ -2282,18 +2293,26 @@
               `<button type="button" class="tog" data-tag="${se}" aria-pressed="false">${SEASON_NAMES[se]}</button>`).join("")}</fieldset>` : ""}
           <div class="ed-fields">
             <input class="inp" id="ed-name" maxlength="12" placeholder="署名" value="${esc(myName)}" />
-            <input class="inp" id="ed-note" maxlength="24" placeholder="字条" />
+            <input class="inp" id="ed-note" maxlength="24" placeholder="${G.note}" />
           </div>
         </div>
       </div>
       <div class="row">
         <button class="cta light" id="ed-cancel" aria-label="关闭">×</button>
-        <button class="cta grow" id="ed-place">放进花铺</button>
+        <button class="cta grow" id="ed-place">${G.place}</button>
       </div>`;
 
-    editor.querySelector("#ed-x").onclick = closeEditor;
+    // adopting goes back to the tank it came from
+    const leave = () => { if (group === "adopt") { const t = shop.plants.find((q) => q.id === ed.tank); if (t) { openTank(t); return; } } closeEditor(); };
+    editor.querySelector("#ed-x").onclick = leave;
+    if (group === "adopt") {
+      const who = editor.querySelector("#ed-name");
+      if (who) who.hidden = true; // the keeper is whoever adopts; the one field is the jellyfish's name
+      const nm = editor.querySelector("#ed-note");
+      if (nm) nm.maxLength = 12;
+    }
     editor.querySelectorAll("[data-k]").forEach((b) => {
-      b.onclick = () => { ed.kind = b.dataset.k; store.set("fs_kind", ed.kind); openEditor(); };
+      b.onclick = () => { ed.kind = b.dataset.k; if (group === "plant") store.set("fs_kind", ed.kind); openEditor(group); };
     });
 
     const tpl = editor.querySelector("#ed-tpl");
@@ -2334,7 +2353,7 @@
             data-season="${se}" title="${se === nowSeason() ? "当季" : "温室"}">${SEASON_NAMES[se]}</button>`).join("")}</div>
           <span class="muted">收集 ${allFlowers.filter((t) => got[t.key]).length}/${allFlowers.length}</span>
         </div>
-        <div class="deck-season muted">${SEASON_NAMES[nowSeason()]}季小花免费送${greenhouseFloor() ? ` · ${greenhouseFloor()}F温室可种四季花` : " · 未开设温室"}</div>
+        <div class="deck-season muted">${SEASON_NAMES[nowSeason()]}季小花免费送${greenhouseFloor() ? " · 顶楼温室可种四季花" : " · 未开设温室"}</div>
         ${canPlantSeason(ed.season) ? "" : `<div class="deck-lock">
           <span class="dl-ico">${PX.icon("key", 12)}</span>
           <span class="dl-txt">${SEASON_NAMES[ed.season]}季花不是当季的，要${greenhouseOpenForMe() ? "" : "先解锁温室，再"}买${SEASON_NAMES[ed.season]}季种子包，种在温室里。${greenhouseOpenForMe() ? "" : "<br>在柜台任意消费一次，温室就开放啦。"}</span>
@@ -2511,7 +2530,7 @@
     }
     grid.addEventListener("contextmenu", (e) => e.preventDefault());
 
-    editor.querySelector("#ed-cancel").onclick = closeEditor;
+    editor.querySelector("#ed-cancel").onclick = leave;
     editor.querySelector("#ed-place").onclick = () => {
       if (ed.deco) {
         const note = editor.querySelector("#ed-note").value.trim();
@@ -2529,6 +2548,13 @@
         grid.classList.remove("shake");
         void grid.offsetWidth;
         grid.classList.add("shake");
+        return;
+      }
+      if (group === "adopt") {
+        // straight into the tank; the server checks the room and the owner's rules
+        store.set(artKey, art);
+        send({ type: "jelly", op: "adopt", tank: ed.tank, art, name: editor.querySelector("#ed-note").value.trim() });
+        leave();
         return;
       }
       const name = editor.querySelector("#ed-name").value.trim();
@@ -2593,7 +2619,7 @@
       }).join("");
     }
     const gh = !greenhouseFloor() ? `${PX.icon("warn", 12)}店主暂时没开设温室`
-      : greenhouseOpenForMe() ? `${PX.icon("check", 12)}${greenhouseFloor()}F 温室已为你开放` : `${PX.icon("key", 12)}温室未开放 · 在柜台任意消费一次即可解锁`;
+      : greenhouseOpenForMe() ? `${PX.icon("check", 12)}顶楼温室已为你开放` : `${PX.icon("key", 12)}温室未开放 · 在柜台任意消费一次即可解锁`;
     const badge = charmUrl("latte");
     editor.innerHTML = `
       <div class="pw-title t-sun"><span class="pw-badge">${badge ? `<img src="${badge}" alt="" style="width:18px;image-rendering:pixelated" />` : PX.icon("face", 18)}</span><span class="pw-name">花铺柜台</span><span class="pw-sub">CAFÉ</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="cafe-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
@@ -2638,8 +2664,8 @@
     tone([659, 880, 1175], 0.05);
     const d = b.kind === "drink" && menu && menu.drinks.find((x) => x.key === b.key);
     sayMine(d ? `买到${d.name}啦` : `买到${SEASON_NAMES[b.key]}季种子`);
-    const gh = greenhouseNow ? `温室开放啦！${greenhouseFloor()}F 温室现在可以种四季花了。` : "";
-    const ghHtml = gh && `<b>温室开放啦！</b>${greenhouseFloor()}F 温室现在可以种四季花了。`;
+    const gh = greenhouseNow ? "温室开放啦！顶楼温室现在可以种四季花了。" : "";
+    const ghHtml = gh && "<b>温室开放啦！</b>顶楼温室现在可以种四季花了。";
     const pic = d && charmUrl(d.key);
     cafeNote = d
       ? `${pic ? `<span class="cn-charm"><img src="${pic}" alt="" /></span>` : ""}<span>得到「${esc(d.name)}」挂件${b.first && myPerks.shown.includes(d.key) ? "，已经挂到你的动态主页和名牌上" : `，现在有 ×${myPerks.charms[d.key]} 个`}。${ghHtml}</span>`
@@ -2659,6 +2685,211 @@
     });
   }
 
+  // ---------- jellyfish tanks: who lives in each tank, and the window that shows them ----------
+  // Tanks are furniture (deco "tank"); state.jellies lists every jellyfish with the tank it lives in (0 = still
+  // waiting for its keeper to choose one) and state.tanks each tank's capacity. See src/jellies.ts.
+  const myKeeper = () => (me && me.owner ? me.owner.slice(-6) : "");
+  const jelliesIn = (tankId) => (shop.jellies || []).filter((j) => j.tank === tankId);
+  const tankCap = (tankId) => (shop.tanks && shop.tanks[tankId]) || 4;
+  // a keeper manages their own; the shop's own jellyfish (no keeper) are the shop owner's
+  const isMyJelly = (j) => (j.keeper ? !!myKeeper() && j.keeper === myKeeper() : !!(me && me.isOwner));
+  const speciesName = (j) => (j.species === "custom" ? "手绘水母" : (templates.find((t) => t.key === j.species) || {}).name || "水母");
+  const tankWhere = (t) => { const f = storyOf(t.y) + 1; return f === greenhouseFloor() ? "顶楼温室" : `${f}F`; };
+  const tanksInShop = () => shop.plants.filter((q) => q.deco === "tank");
+
+  // a jellyfish's two main colours, for the little swimmers in the scene's tanks
+  const jellyColorCache = new Map();
+  function jellyColors(art) {
+    let v = jellyColorCache.get(art);
+    if (v) return v;
+    const pal = drawingPalette(art, ART_LEN, PAL);
+    const n = {};
+    for (let i = 0; i < ART_LEN; i++) { const ch = art[i]; if (ch !== "0" && ch !== "1" && ch !== "2") n[ch] = (n[ch] || 0) + 1; }
+    const order = Object.keys(n).sort((a, b) => n[b] - n[a]).map((ch) => pal[parseInt(ch, 16)]);
+    const bell = order[0] || "#ffb3d1";
+    const mix = (hex) => "#" + [1, 3, 5].map((i) => Math.round((parseInt(hex.slice(i, i + 2), 16) + 255) / 2).toString(16).padStart(2, "0")).join("");
+    v = { bell, top: mix(bell), tent: order[1] || bell };
+    jellyColorCache.set(art, v);
+    return v;
+  }
+  // the scene's tank (water at x 90..102, y 53..64): each jellyfish as a small swimmer, staying in the water
+  function drawTankSwimmers(c, now, p) {
+    const list = p && p.id ? jelliesIn(p.id) : [];
+    const kick = Math.max(0, jellyKick - now) / 600;
+    list.forEach((j, i) => {
+      const col = jellyColors(j.art);
+      const n = list.length;
+      const base = n === 1 ? 96 : 92 + Math.round((i * 8) / (n - 1));
+      const jx = Math.max(92, Math.min(100, base + Math.round(Math.sin(now / (1300 + i * 170) + i * 2.1) * 1.5)));
+      const jy = Math.max(56, Math.min(60, 58 + Math.round(Math.sin(now / (700 + i * 90) + i) * 1.5 - kick * 3)));
+      R(c, jx - 2, jy, 5, 2, col.bell);
+      R(c, jx - 1, jy - 1, 3, 1, col.top);
+      const ph = Math.floor((now + i * 150) / 300) % 2;
+      R(c, jx - 2, jy + 2 + ph, 1, 2, col.tent);
+      R(c, jx, jy + 2, 1, 3, col.tent);
+      R(c, jx + 2, jy + 3 - ph, 1, 2, col.tent);
+    });
+  }
+
+  // the window: the tank enlarged and alive on top, the jellyfish below; one of them up close when picked
+  const TV_W = 96, TV_H = 60;
+  let tankView = null; // { id, sel, sig, spots }
+  function openTank(p, sel = null) {
+    closePop();
+    closeEmotes();
+    if (mode) stopPlacing();
+    const wasOpen = editor.classList.contains("open") && editor.dataset.for === "tank";
+    tankView = { id: p.id, sel, sig: "", spots: [] };
+    renderTank(true);
+    const z = uiZoom(editor);
+    editor.classList.add("open");
+    editor.dataset.for = "tank";
+    editor.style.maxWidth = Math.floor((window.innerWidth - 20) / z) + "px";
+    editor.style.maxHeight = Math.floor((window.innerHeight - 20) / z) + "px";
+    if (!wasOpen) {
+      editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth * z) / 2)) + "px";
+      editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight * z) / 2)) + "px";
+    }
+    requestAnimationFrame(animateTank);
+  }
+  const fmtDate = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const ageOf = (t) => { const days = Math.floor((Date.now() - t) / 86_400_000); return days < 1 ? "今天刚来" : `${days} 天`; };
+  const moodName = (v) => (v >= 70 ? "开心" : v >= 40 ? "平静" : "有点闷");
+  const meter = (v, tone) => `<span class="meter ${tone}" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.round(v / 10) ? "on" : ""}"></i>`).join("")}</span>`;
+  // the window redraws when what it shows changes (someone adopts, renames or moves a jellyfish), never while typing
+  function refreshTank() {
+    if (!tankView || editor.dataset.for !== "tank" || !editor.classList.contains("open")) return;
+    renderTank(false);
+  }
+  function renderTank(force) {
+    const p = shop.plants.find((q) => q.id === tankView.id && q.deco === "tank");
+    if (!p) { closeEditor(); return; }
+    const list = jelliesIn(p.id);
+    const cap = tankCap(p.id);
+    const pending = (shop.jellies || []).filter((j) => j.tank === 0 && isMyJelly(j));
+    const sel = (shop.jellies || []).find((j) => j.id === tankView.sel && (j.tank === p.id || (j.tank === 0 && isMyJelly(j))));
+    if (tankView.sel && !sel) tankView.sel = null;
+    const sig = JSON.stringify([list, pending, cap, sel || null, tanksInShop().map((t) => [t.id, t.y, jelliesIn(t.id).length, tankCap(t.id)])]);
+    if (!force && sig === tankView.sig) return;
+    tankView.sig = sig;
+    const rule = ruleOf("jelly");
+    const canAdopt = !!myKeeper() && rule.on && (rule.draw || presetsOf("jelly").length) && list.length < cap;
+    const adoptLabel = list.length >= cap ? "这个缸满了" : !myKeeper() ? "连接花铺后才能认养" : !rule.on ? "店主暂时没开放认养" : "认养水母";
+    const artSlot = (j, cls) => `<span class="${cls}" data-jart="${j.id}"></span>`;
+    let body;
+    if (sel) {
+      const mine = isMyJelly(sel);
+      const others = tanksInShop().filter((t) => t.id !== sel.tank && jelliesIn(t.id).length < tankCap(t.id))
+        .sort((a, b) => storyOf(a.y) - storyOf(b.y) || a.x - b.x);
+      body = `
+        <div class="tank-detail">
+          ${artSlot(sel, "td-art")}
+          <div class="td-info">
+            ${mine ? `<label class="td-name">名字<span><input class="inp" id="td-name" maxlength="12" value="${esc(sel.name)}" /><button class="tog" id="td-rename">改名</button></span></label>`
+              : `<b class="td-title">${esc(sel.name)}</b>`}
+            <dl class="td-facts">
+              <dt>品种</dt><dd>${esc(speciesName(sel))}</dd>
+              <dt>认养人</dt><dd>${esc(sel.adopter)}${sel.handle ? ` <span class="muted">@${esc(sel.handle)}</span>` : ""}${mine && sel.keeper ? `<span class="chip sage">我</span>` : ""}</dd>
+              <dt>认养时间</dt><dd>${fmtDate(sel.adoptedAt)}</dd>
+              <dt>年龄</dt><dd>${ageOf(sel.adoptedAt)}</dd>
+              <dt>心情</dt><dd>${meter(sel.mood, "sun")}<span>${moodName(sel.mood)}</span></dd>
+              <dt>饱腹度</dt><dd>${meter(sel.fullness, "sage")}<span>${sel.fullness}%</span></dd>
+            </dl>
+          </div>
+        </div>
+        ${mine ? `<div class="td-move">${others.length
+          ? `<span>转移到</span><select id="td-to">${others.map((t) => `<option value="${t.id}">${tankWhere(t)} 水母缸（${jelliesIn(t.id).length}/${tankCap(t.id)}）</option>`).join("")}</select><button class="tog" id="td-move">${sel.tank ? "转移" : "安置"}</button>`
+          : `<span class="muted">暂时没有别的有空位的水母缸</span>`}</div>` : ""}
+        <div class="row"><button class="cta light" id="td-back">${PX.icon("back", 12)} 返回</button></div>`;
+    } else {
+      body = `
+        <div class="tank-head"><span>缸里的水母</span><span class="muted">${list.length}/${cap}</span></div>
+        <div class="tank-list">${list.map((j) => `<button type="button" class="tank-j" data-j="${j.id}">${artSlot(j, "tj-art")}
+            <span class="tj-name">${esc(j.name)}${isMyJelly(j) && j.keeper ? ` <span class="chip sage">我</span>` : ""}</span>
+            <span class="tj-sub muted">${esc(speciesName(j))} · ${esc(j.adopter)}</span></button>`).join("") || `<p class="muted tank-empty">这个缸还空着，认养第一只水母吧</p>`}</div>
+        ${pending.length ? `<div class="tank-pending"><div class="muted">待安置的水母 · 它们还没有住进水母缸</div>${pending.map((j) => `<div class="tp-row">${artSlot(j, "tj-art")}<span>${esc(j.name)}</span>
+            <button class="tog" data-j="${j.id}">看看</button><button class="tog on" data-place="${j.id}" ${list.length >= cap ? "disabled" : ""}>住进这个缸</button></div>`).join("")}</div>` : ""}
+        <div class="row"><button class="cta grow" id="tank-adopt" ${canAdopt ? "" : "disabled"}>${adoptLabel}</button></div>`;
+    }
+    const keepCanvas = editor.dataset.for === "tank" && editor.querySelector(".tank-view");
+    editor.innerHTML = `
+      <div class="pw-title"><span class="pw-badge">${PX.icon("jelly", 18)}</span><span class="pw-name">水母缸</span><span class="pw-sub">${tankWhere(p)} · JELLY</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="tank-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
+      <div class="tank-stage"></div>
+      <div class="tank-body">${body}</div>`;
+    const stage = editor.querySelector(".tank-stage");
+    const cv = keepCanvas || Object.assign(document.createElement("canvas"), { width: TV_W, height: TV_H, className: "tank-view" });
+    cv.setAttribute("aria-label", `放大的水母缸，${list.length} 只水母`);
+    stage.appendChild(cv);
+    editor.querySelectorAll("[data-jart]").forEach((el) => {
+      const j = (shop.jellies || []).find((x) => x.id === Number(el.dataset.jart));
+      if (j) el.appendChild(miniCanvas(j.art, 0, "bloom", "jelly"));
+    });
+    editor.querySelector("#tank-x").onclick = closeEditor;
+    editor.querySelectorAll("[data-j]").forEach((b) => { b.onclick = () => { tankView.sel = Number(b.dataset.j); renderTank(true); }; });
+    editor.querySelectorAll("[data-place]").forEach((b) => { b.onclick = () => send({ type: "jelly", op: "move", id: Number(b.dataset.place), tank: p.id }); });
+    const adopt = editor.querySelector("#tank-adopt");
+    if (adopt) adopt.onclick = () => { ed.tank = p.id; openEditor("adopt"); };
+    const back = editor.querySelector("#td-back");
+    if (back) back.onclick = () => { tankView.sel = null; renderTank(true); };
+    const rename = editor.querySelector("#td-rename");
+    if (rename) rename.onclick = () => {
+      const name = editor.querySelector("#td-name").value.trim();
+      if (!name) { showNotice("名字不能为空"); return; }
+      send({ type: "jelly", op: "rename", id: sel.id, name });
+    };
+    const move = editor.querySelector("#td-move");
+    if (move) move.onclick = () => send({ type: "jelly", op: "move", id: sel.id, tank: Number(editor.querySelector("#td-to").value) });
+    // pick a jellyfish by tapping it in the big tank
+    cv.onclick = (e) => {
+      const r = cv.getBoundingClientRect();
+      const x = ((e.clientX - r.left) / r.width) * TV_W, y = ((e.clientY - r.top) / r.height) * TV_H;
+      const hit = tankView.spots.find((s) => x >= s.x - 1 && x <= s.x + ART_W + 1 && y >= s.y - 1 && y <= s.y + ART_H + 1);
+      if (hit) { tankView.sel = hit.id; renderTank(true); }
+    };
+  }
+  // the enlarged tank: glass, water, sand, swaying weed, rising bubbles, and every jellyfish drifting inside it
+  function drawTankView(g, now) {
+    const list = jelliesIn(tankView.id);
+    R(g, 0, 0, TV_W, TV_H, INK);
+    R(g, 1, 1, TV_W - 2, TV_H - 2, "#eaf6f9");
+    R(g, 1, 6, TV_W - 2, TV_H - 7, "#c7e8f1");
+    R(g, 1, 30, TV_W - 2, TV_H - 31, "#b6dfee");
+    R(g, 3, 9, 1, 14, "#ffffff"); R(g, 4, 8, 1, 2, "#ffffff");
+    R(g, 1, TV_H - 7, TV_W - 2, 6, "#e9d8a6");
+    for (let x = 4; x < TV_W - 4; x += 7) R(g, x, TV_H - 5 + ((x >> 3) % 2), 1, 1, "#cdb47a");
+    for (const [wx, hgt, ph] of [[12, 18, 0], [16, 12, 1.3], [80, 16, 2.1], [84, 10, 0.4]]) {
+      for (let k = 0; k < hgt; k++) {
+        const sway = Math.round(Math.sin(now / 900 + k * 0.35 + ph) * (k / hgt) * 2);
+        R(g, wx + sway, TV_H - 8 - k, 1, 1, k % 3 ? "#4b8b3b" : "#68b054");
+      }
+    }
+    for (let b = 0; b < 6; b++) {
+      const span = TV_H - 16;
+      const y = TV_H - 9 - ((now / 40 + b * 23) % span);
+      const x = 22 + b * 11 + Math.round(Math.sin(now / 500 + b) * 1);
+      R(g, x, Math.round(y), b % 2 ? 1 : 2, b % 2 ? 1 : 2, "#ffffff");
+    }
+    const spots = [];
+    list.forEach((j, i) => {
+      const n = list.length;
+      const bx = 8 + Math.round(((i + 0.5) / n) * (TV_W - 16 - ART_W));
+      const x = Math.max(3, Math.min(TV_W - 3 - ART_W, bx + Math.round(Math.sin(now / (2400 + i * 300) + i * 1.7) * 7)));
+      const by = 10 + ((i * 11) % 16);
+      const y = Math.max(8, Math.min(TV_H - 9 - ART_H, by + Math.round(Math.sin(now / (1300 + i * 170) + i) * 4)));
+      const ph = Math.floor((now + i * 170) / 300) % 2;
+      drawArtRows(g, j.art, x, y, (r) => (r >= ART_H - 5 ? (r + ph) % 2 : 0));
+      if (j.id === tankView.sel) { R(g, x + 4, y - 5, 3, 1, "#ffcf4a"); R(g, x + 5, y - 4, 1, 1, "#ffcf4a"); }
+      spots.push({ id: j.id, x, y });
+    });
+    tankView.spots = spots;
+  }
+  function animateTank() {
+    const cv = tankView && editor.dataset.for === "tank" && editor.classList.contains("open") && editor.querySelector(".tank-view");
+    if (!cv) return;
+    drawTankView(cv.getContext("2d"), performance.now());
+    requestAnimationFrame(animateTank);
+  }
+
   // ---------- shop owner: choose what visitors may add ----------
   function openOwnerPanel() {
     closePop();
@@ -2670,17 +2901,20 @@
       const keys = templates.filter((t) => (t.kind || "flower") === k).map((t) => t.key);
       cfg[k] = { on: r.on, draw: r.draw, only: new Set(r.only || keys), keys };
     }
-    // house size: same limits as cleanHouse() in src/index.ts
-    const house = { stories: MAX_STORIES, width: W, greenhouse: greenhouseFloor() };
-    const HOUSE_STEPS = { stories: [2, 12, 1], width: [200, 480, 20], get greenhouse() { return [0, house.stories, 1]; } };
+    // house size: same limits as cleanHouse() in src/index.ts. The greenhouse is not a floor you pick:
+    // it is always one more floor on top of the ordinary ones, or none.
+    const h0 = shop.config && shop.config.house;
+    const house = { floors: h0 && Number.isInteger(h0.floors) ? h0.floors : MAX_STORIES - (greenhouseFloor() ? 1 : 0), width: W, greenhouse: !!greenhouseFloor() };
+    const HOUSE_STEPS = { get floors() { return [house.greenhouse ? 1 : 2, house.greenhouse ? 11 : 12, 1]; }, width: [200, 480, 20] };
     editor.innerHTML = `
       <div class="own-house">
-        ${[["stories", "楼层"], ["width", "宽度"], ["greenhouse", "温室"]].map(([key, label]) => `
+        ${[["floors", "楼层"], ["width", "宽度"]].map(([key, label]) => `
           <span class="step" data-h="${key}">${label}
             <button class="tog" data-d="-1" aria-label="${label}减少">−</button>
             <output></output>
             <button class="tog" data-d="1" aria-label="${label}增加">+</button>
           </span>`).join("")}
+        <button class="tog" id="own-gh" aria-pressed="false" title="温室固定在最顶层，楼层增减时会跟着上下移动">顶楼温室</button>
         <button class="tog" id="own-arrange">摆家具</button>
       </div>
       <div class="own-gh">
@@ -2714,7 +2948,7 @@
       for (const el of editor.querySelectorAll(".own-house .step")) {
         const key = el.dataset.h;
         const [min, max] = HOUSE_STEPS[key];
-        el.querySelector("output").textContent = key === "width" ? house[key] : key === "greenhouse" && !house[key] ? "无" : `${house[key]}层`;
+        el.querySelector("output").textContent = key === "width" ? house[key] : `${house[key]}层`;
         el.querySelector("[data-d='-1']").disabled = house[key] <= min;
         el.querySelector("[data-d='1']").disabled = house[key] >= max;
       }
@@ -2725,7 +2959,6 @@
         b.onclick = () => {
           const [min, max, step] = HOUSE_STEPS[key];
           house[key] = Math.min(max, Math.max(min, house[key] + Number(b.dataset.d) * step));
-          house.greenhouse = Math.min(house.greenhouse, house.stories);
           sync();
         };
       }
@@ -2748,6 +2981,20 @@
       }
     }
     sync();
+    const ghBtn = editor.querySelector("#own-gh");
+    const syncGh = () => {
+      ghBtn.classList.toggle("on", house.greenhouse);
+      ghBtn.setAttribute("aria-pressed", String(house.greenhouse));
+      ghBtn.textContent = house.greenhouse ? "顶楼温室：开" : "顶楼温室：关";
+    };
+    ghBtn.onclick = () => {
+      house.greenhouse = !house.greenhouse;
+      const [min, max] = HOUSE_STEPS.floors;
+      house.floors = Math.min(max, Math.max(min, house.floors));
+      syncGh();
+      sync();
+    };
+    syncGh();
     editor.querySelector("#own-arrange").onclick = () => { closeEditor(); setArranging(true); };
     onPerks = null;
     send({ type: "grants" });
@@ -3229,10 +3476,12 @@
     shop = { ...s, plants: s.plants.filter(inHouse) };
     window.FlowerFeed?.state();
     if (JSON.stringify(shop.config || null) !== cfgBefore) {
-      $("#b-plant").hidden = !addableKinds().length;
-      if (editor.dataset.for === "add") { if (addableKinds().length) openEditor(); else closeEditor(); }
+      $("#b-plant").hidden = !addableIn("plant").length;
+      $("#b-decor").hidden = !addableIn("decor").length;
+      if (editor.dataset.for === "add") { if (addableIn(ed.group).length) openEditor(); else closeEditor(); }
     }
     if (mode && mode.kind === "move" && !shop.plants.some((p) => p.id === mode.id)) stopPlacing();
+    refreshTank();
     if (popFor && popFor.kind === "plant") {
       const p = shop.plants.find((q) => q.id === popFor.id);
       if (!p) closePop();
@@ -3248,8 +3497,10 @@
       return d ? charmCanvas([...menu.ring, ...d.art], scale) : null;
     },
     setCharms: (shown) => send({ type: "charms", shown }),
+    setName: (name) => setName(name),
     openCafe: () => openCafe(),
     greenhouseOpen: () => greenhouseOpenForMe(),
+    greenhouseFloor: () => greenhouseFloor(),
     send, ledger: () => shop.ledger, ledgerLine, name: () => myName || "路人",
     online: () => [...avatars.values()].filter(a => !a.leaving).length,
     plants: () => shop.plants,
@@ -3420,7 +3671,7 @@
           mode.pending = false;
           if (m.code === "owner" || m.code === "gone") stopPlacing();
         }
-        showNotice(({ season: greenhouseHint(), taken: "这盆花已被认领或属于你", notyet: "花开后才能认领", spot: "这里空间不足，请换个位置", owner: "请用物品主人或店主账号操作", slow: "操作太快，请稍等后重试", gone: "物品已不存在，请刷新", full: "花铺已满，请先移除一些物品", greenhouse: GREENHOUSE_LOCKED, seeds: "这个季节的花要先在柜台买种子包，再种进温室", have: "已经有这个种子包啦", item: "柜台没有这个" })[m.code] || "操作未成功，请重试");
+        showNotice(({ jelly: "水母现在住在水母缸里：点一下水母缸就能认养", "tank-busy": "缸里还有水母，先把它们转到别的水母缸", "tank-full": "这个水母缸满了", "same-tank": "它已经住在这个缸里了", tank: "找不到这个水母缸", name: "名字不能为空", off: "店主暂时没有开放", season: greenhouseHint(), taken: "这盆花已被认领或属于你", notyet: "花开后才能认领", spot: "这里空间不足，请换个位置", owner: "请用物品主人或店主账号操作", slow: "操作太快，请稍等后重试", gone: "物品已不存在，请刷新", full: "花铺已满，请先移除一些物品", greenhouse: GREENHOUSE_LOCKED, seeds: "这个季节的花要先在柜台买种子包，再种进温室", have: "已经有这个种子包啦", item: "柜台没有这个" })[m.code] || "操作未成功，请重试");
         const a = myAvatar();
         const at = lastTry || (a ? { x: a.x, y: GY - 26 } : { x: 160, y: 100 });
         icon("no", at.x, at.y);
@@ -3564,7 +3815,7 @@
     const now = performance.now();
     switch (hit.id) {
       case "seedbox":
-        openEditor();
+        openEditor("plant");
         break;
       case "cafe":
         openCafe();
@@ -3587,6 +3838,7 @@
         break;
       case "bowl":
         jellyKick = now + 600;
+        if (hit.p && hit.p.id) openTank(hit.p);
         burst(96 + hit.dx, 56 + hit.dy, ["#ffffff", "#c7e8f1"], 5, 0.3, 0.5, -0.005);
         tone([988, 1319], 0.05, 0.012);
         break;
@@ -3632,7 +3884,11 @@
 
   $("#b-plant").onclick = () => {
     if (mode) stopPlacing();
-    else openEditor();
+    else openEditor("plant");
+  };
+  $("#b-decor").onclick = () => {
+    if (mode) stopPlacing();
+    else openEditor("decor");
   };
   $("#b-owner").onclick = () => {
     if (arranging) { setArranging(false); closePop(); }

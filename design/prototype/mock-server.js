@@ -6,6 +6,7 @@
 (() => {
   "use strict";
   const STATE = window.__MOCK_STATE__;
+  STATE.jellies = JSON.parse(localStorage.getItem("fs_proto_jellies") || "null") || STATE.jellies || [];
   const MENU = window.__MOCK_DRINKS__;
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -21,7 +22,7 @@
 
   // ---------- the feed ----------
   const PEOPLE = {
-    u1aaaaaa0001: { name: "小葵", av: "bud", charms: ["latte", "cocoa"] },
+    u1aaaaaa0001: { name: "小葵", av: "bud", charms: ["latte", "cocoa"], links: [{ name: "小葵的向日葵日记", url: "https://example.com/sunflower" }] },
     u2bbbbbb0002: { name: "momo", av: "bee", charms: ["matcha"] },
     u3cccccc0003: { name: "夜猫子", av: "snail", charms: [] },
     u4dddddd0004: { name: "阿蓝", av: "cloud", charms: ["americano", "strawberry", "osmanthus"] },
@@ -49,12 +50,16 @@
   }
   let feed = load("fs_proto_feed", null) || seedFeed();
   const avatars = load("fs_proto_avatars", {});
-  const persist = () => { save("fs_proto_feed", feed); save("fs_proto_avatars", avatars); };
+  const profiles = load("fs_proto_profiles", {}); // owner -> { name, links }
+  const persist = () => { save("fs_proto_feed", feed); save("fs_proto_avatars", avatars); save("fs_proto_profiles", profiles); };
+  const cleanLinks = (v) => Array.isArray(v) && v.length <= 8 && v.every((l) => l && typeof l.name === "string" && l.name.trim()
+    && Array.from(l.name.trim()).length <= 16 && typeof l.url === "string" && /^https?:\/\//i.test(l.url.trim())) ? v.map((l) => ({ name: l.name.trim(), url: l.url.trim() })) : null;
 
   function handleFeed(m, myName) {
     const avatarOf = (author, fallback) => avatars[author] || fallback;
+    const nameOf = (author, fallback) => profiles[author]?.name || fallback;
     const item = (row) => ({ id: row.id, at: row.at, text: row.body, author: { id: row.author === ME ? "me" : "#" + row.author.slice(-6),
-      name: row.author === ME ? myName : row.name, handle: row.handle, av: avatarOf(row.author, row.av) } });
+      name: nameOf(row.author, row.author === ME ? myName : row.name), handle: row.handle, av: avatarOf(row.author, row.av) } });
     const postsBy = (author, before) => {
       const sel = feed.items.filter((r) => !r.parent && r.id < before && (!author || r.author === author)).sort((a, b) => b.id - a.id).slice(0, 21);
       return { more: sel.length > 20, posts: sel.slice(0, 20).map((r) => ({ ...item(r), kind: "user", flower: r.flower, flags: isOwner ? (feed.flags[r.id] || []).length : 0,
@@ -70,8 +75,19 @@
       const author = row ? row.author : ME;
       const latest = feed.items.filter((r) => r.author === author).sort((a, b) => b.id - a.id)[0];
       const self = author === ME;
-      return { profile: { author: { id: self ? "me" : "#" + author.slice(-6), name: self ? myName : latest?.name || "路人", handle: "", av: avatarOf(author, latest?.av || "") },
-        charms: self ? perks.shown : PEOPLE[author]?.charms || [], links: [] }, ...postsBy(author, before) };
+      return { profile: { author: { id: self ? "me" : "#" + author.slice(-6), name: nameOf(author, self ? myName : latest?.name || "路人"), handle: "", av: avatarOf(author, latest?.av || "") },
+        charms: self ? perks.shown : PEOPLE[author]?.charms || [], links: profiles[author]?.links || PEOPLE[author]?.links || [] }, ...postsBy(author, before) };
+    }
+    if (m.op === "save") {
+      if (m.av !== undefined && !avatarOk(m.av)) throw Error("这个头像用不了，换一个试试");
+      if (m.name !== undefined && !String(m.name).trim()) throw Error("昵称不能为空");
+      const links = m.links === undefined ? undefined : cleanLinks(m.links);
+      if (links === null) throw Error("友链需要名称和 http(s) 开头的地址，最多 8 条");
+      if (m.av !== undefined) avatars[ME] = m.av;
+      const cur = profiles[ME] || { name: "", links: [] };
+      profiles[ME] = { name: m.name !== undefined ? Array.from(String(m.name).trim()).slice(0, 12).join("") : cur.name, links: links ?? cur.links };
+      persist();
+      return {};
     }
     if (m.op === "avatar") {
       if (!avatarOk(m.av)) throw Error("这个头像用不了，换一个试试");
@@ -150,6 +166,55 @@
         perks.shown = m.shown.filter((k, i, a) => isDrink(k) && perks.charms[k] && a.indexOf(k) === i).slice(0, SHOW_MAX);
         save("fs_proto_perks", perks);
         this.emit({ type: "perks", perks: perksView() });
+      } else if (m.type === "config" && m.config && typeof m.config === "object") {
+        // the owner's settings (?owner=1); the house works like cleanHouse() and the floor swap in src/index.ts
+        if (!isOwner) return this.emit({ type: "error", code: "owner" });
+        const h = m.config.house || {};
+        const before = STATE.config.house;
+        const on = h.greenhouse === true || Number(h.greenhouse) > 0;
+        const floors = Math.min(on ? 11 : 12, Math.max(on ? 1 : 2, Math.round(Number(h.floors) || before.floors)));
+        const width = Math.min(480, Math.max(200, Math.round((Number(h.width) || before.width) / 10) * 10));
+        const a = before.floors, b = floors, d = (b - a) * 70;
+        if (a !== b) for (const p of STATE.plants) {
+          const k = Math.floor((172 - p.y) / 70);
+          if (k === a) p.y -= d; else if (k === b) p.y += d;
+        }
+        const stories = floors + (on ? 1 : 0);
+        STATE.config = { ...STATE.config, ...m.config, house: { floors, stories, width, greenhouse: on ? stories : 0 } };
+        this.emit({ type: "state", state: STATE });
+      } else if (m.type === "jelly") {
+        // jellyfish in tanks, with the rules of src/jellies.ts; kept in fs_proto_jellies
+        const tanks = STATE.plants.filter((p) => p.deco === "tank");
+        const room = (t) => STATE.jellies.filter((j) => j.tank === t.id).length < (STATE.tanks[t.id] || 4);
+        const fail = (code) => this.emit({ type: "error", code });
+        if (m.op === "adopt") {
+          const t = tanks.find((x) => x.id === Number(m.tank));
+          if (!t) return fail("tank");
+          if (!room(t)) return fail("tank-full");
+          const tpl = (window.__MOCK_JELLY_PRESETS__ || []).find((x) => x.art === m.art);
+          const name = String(m.name || "").trim() || (tpl ? tpl.name : "手绘水母");
+          STATE.jellies.push({ id: Math.max(0, ...STATE.jellies.map((j) => j.id)) + 1, tank: t.id, name: Array.from(name).slice(0, 12).join(""),
+            species: tpl ? tpl.key : "custom", art: String(m.art), adopter: this.name, handle: "", keeper: ME.slice(-6),
+            adoptedAt: Date.now(), status: "calm", mood: 80, fullness: 80 });
+          STATE.ledger = [{ kind: "adopt", actor: this.name, target: name, at: Date.now() }, ...STATE.ledger];
+        } else {
+          const j = STATE.jellies.find((x) => x.id === Number(m.id));
+          if (!j) return fail("gone");
+          if (j.keeper ? j.keeper !== ME.slice(-6) : !isOwner) return fail("owner");
+          if (m.op === "rename") {
+            const name = String(m.name || "").trim();
+            if (!name) return fail("name");
+            j.name = Array.from(name).slice(0, 12).join("");
+          } else if (m.op === "move") {
+            const t = tanks.find((x) => x.id === Number(m.tank));
+            if (!t) return fail("tank");
+            if (t.id === j.tank) return fail("same-tank");
+            if (!room(t)) return fail("tank-full");
+            j.tank = t.id;
+          } else return fail("op");
+        }
+        save("fs_proto_jellies", STATE.jellies);
+        this.emit({ type: "state", state: STATE, event: { kind: "jelly", op: m.op } });
       } else if (m.type === "profile") {
         this.name = typeof m.name === "string" && m.name ? m.name : this.name;
       }

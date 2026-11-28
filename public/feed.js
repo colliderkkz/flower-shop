@@ -125,7 +125,7 @@
     return `<button class="fcard r${rare} ${f.gone ? "gone" : ""}" data-plant="${f.id}" ${f.gone ? 'aria-disabled="true"' : ""} aria-label="${esc(f.name)}${f.gone ? "（已不在花铺）" : "，在花铺中查看"}">
       <span class="well" data-art="${esc(f.art)}" data-pot="${f.pot}"></span>
       <span class="meta">
-        <span class="t"><b>${esc(f.name)}</b><small>${f.floor}F</small><span class="pips">${"<i></i>".repeat(rare)}</span></span>
+        <span class="t"><b>${esc(f.name)}</b><small>${f.floor === window.__shop.greenhouseFloor() ? "温室" : f.floor + "F"}</small><span class="pips">${"<i></i>".repeat(rare)}</span></span>
         <span class="row2"><span class="meter ${status === 3 ? "bloom" : ""}">${[1, 2, 3].map((i) => `<i class="${i <= status ? "on" : ""}"></i>`).join("")}</span>${["", "种子", "发芽", "开花"][status]}</span>
         <span class="row3">${PX.icon("plant", 12)}${esc(f.by || "路人")} 种的</span>
       </span>
@@ -223,8 +223,7 @@
         </div>
         <span class="live"><i></i>LIVE</span>
       </div>
-      <div class="feed-prompt">${whoAv(ME, 24, "me")}<button class="fake-input" data-act="compose"><span class="caret"></span>今天花铺里发生了什么？</button>
-        <button class="pb sage sq" data-act="compose" aria-label="发布动态">${PX.icon("post", 12)}</button></div>
+      <div class="feed-prompt">${whoAv(ME, 24, "me")}<button class="fake-input" data-act="compose" aria-label="写一条动态"><span class="caret"></span>今天花铺里发生了什么？</button></div>
       <div class="feed-scroll" tabindex="-1">${st.tab === "mine" ? (st.mineData ? profileBodyHtml(st.mineData, true) : `<div class="prof-skel">正在打开我的主页…</div>`) : `
         <div class="feed-new" hidden><button class="pb sun sm" data-act="show-new">${PX.icon("sprout", 12)}<span></span></button></div>
         <div class="feed-list" role="feed" aria-busy="false"></div>`}
@@ -302,8 +301,8 @@
     const fl = window.__shop.floors().slice().reverse();
     // a greenhouse you cannot use yet carries a little key
     const ghLocked = !window.__shop.greenhouseOpen();
-    floorsEl.innerHTML = `<div class="cap">楼层导览</div>` + fl.map((f) => { const lock = f.key === "green" && ghLocked; return `<button class="fl ${f.key === "green" ? "gh" : ""} ${lock ? "locked" : ""}" data-k="${f.k}" aria-current="${f.k === currentFloor}" aria-label="${f.k + 1} 楼 ${f.name}${lock ? "（未开放）" : ""}，${f.count} 盆花" ${lock ? 'title="在一楼柜台任意消费一次就能解锁温室"' : ""}>
-      <span class="n">${f.k + 1}F</span><span>${f.name}${lock ? PX.icon("key", 12) : ""}</span><span class="c">${f.count ? PX.icon("sprout", 12) + f.count : ""}</span></button>`; }).join("");
+    floorsEl.innerHTML = `<div class="cap">楼层导览</div>` + fl.map((f) => { const lock = f.key === "green" && ghLocked; return `<button class="fl ${f.key === "green" ? "gh" : ""} ${lock ? "locked" : ""}" data-k="${f.k}" aria-current="${f.k === currentFloor}" aria-label="${f.key === "green" ? "顶楼" : f.k + 1 + " 楼"} ${f.name}${lock ? "（未开放）" : ""}，${f.count} 盆花" ${lock ? 'title="在一楼柜台任意消费一次就能解锁温室"' : ""}>
+      <span class="n">${f.key === "green" ? "顶" : f.k + 1 + "F"}</span><span>${f.name}${lock ? PX.icon("key", 12) : ""}</span><span class="c">${f.count ? PX.icon("sprout", 12) + f.count : ""}</span></button>`; }).join("");
   }
   function setCurrentFloor(floor) {
     if (currentFloor === floor) return;
@@ -358,10 +357,9 @@
 
   // ---------- feed interactions ----------
   feedEl.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-act], [data-tab], .fcard, [data-go], [data-who], [data-charm]");
+    const t = e.target.closest("[data-act], [data-tab], .fcard, [data-go], [data-who]");
     if (!t) return;
     if (t.dataset.who) { profile(t.dataset.who === "me" ? null : Number(t.dataset.who)); return; }
-    if (t.dataset.charm) { toggleCharm(t.dataset.charm); return; }
     if (t.dataset.tab) {
       st.tab = t.dataset.tab;
       renderShell(); // 「我的」 swaps the list for my profile
@@ -379,9 +377,7 @@
     if (act === "fold") { const f = feedEl.classList.toggle("folded"); t.setAttribute("aria-expanded", String(!f)); }
     else if (act === "close") close();
     else if (act === "back") { st.view = null; renderShell(); if (st.tab === "mine") loadMine(); }
-    else if (act === "edit-av") openAvEditor();
-    else if (act === "my-profile") profile(null);
-    else if (act === "pick-charms") { const pk = $(".charm-pick", feedEl); pk.hidden = !pk.hidden; t.setAttribute("aria-expanded", String(!pk.hidden)); }
+    else if (act === "edit-profile") openProfileEditor();
     else if (act === "cafe") { if (innerWidth <= 720) close(); window.__shop.openCafe(); }
     else if (act === "compose") compose();
     else if (act === "show-new") showNew();
@@ -495,7 +491,16 @@
   const profData = () => (st.view ? st.view.data || { posts: null } : st.tab === "mine" ? st.mineData : null);
   function profile(of) {
     if (!st.open) open();
-    st.view = { of: of ?? null, data: null };
+    if (of === null || of === undefined) {
+      // 「我的」 is my profile; there is no second page for it
+      st.view = null;
+      st.tab = "mine";
+      renderShell();
+      $(".feed-scroll", feedEl).scrollTop = 0;
+      loadMine();
+      return;
+    }
+    st.view = { of, data: null };
     renderShell();
     loadView();
   }
@@ -545,13 +550,10 @@
     return `
         <section class="prof-card">
           <div class="charm-stage" role="group" aria-label="${esc(name)} 的挂件">${stageHtml(mine ? myShown() : d.profile.charms, mine)}</div>
-          <div class="prof-id">${mine ? `<button type="button" class="prof-av" data-act="edit-av" aria-label="换头像" title="换头像">${avHtml(st.myAv, 48)}<span class="prof-av-pen">${PX.icon("post", 12)}</span></button>` : avHtml(a.av, 48)}
+          <div class="prof-id">${avHtml(mine ? st.myAv : a.av, 48)}
             <div class="prof-name"><b>${esc(name)}</b><span class="uid">${uid(a)}</span>${mine ? `<span class="chip sage">我</span>` : ""}</div>
           </div>
-          ${mine ? `<div class="prof-acts"><button class="pb sm" data-act="edit-av">${PX.icon("face", 12)}编辑资料</button>
-            <button class="pb sun sm" data-act="pick-charms" aria-expanded="false">${PX.icon("gear", 12)}换挂件</button>
-            ${inTab ? `<button class="pb sm" data-act="my-profile">${PX.icon("feed", 12)}个人主页</button>` : ""}</div>
-            <div class="charm-pick" hidden>${pickHtml()}</div>` : ""}
+          ${mine ? `<div class="prof-acts"><button class="pb sm" data-act="edit-profile">${PX.icon("face", 12)}编辑资料</button></div>` : ""}
         </section>
         <section class="prof-links" aria-label="${esc(name)} 的友链">
           <div class="prof-h">友链</div>
@@ -560,10 +562,10 @@
         <div class="prof-h">个人动态</div>
         <div class="feed-list" role="feed"></div>`;
   }
-  // friend links: nobody can add one yet, so every profile keeps an empty slot for them
+  // friend links, in the order their owner chose (edited in 编辑资料)
   function linksHtml(list, mine) {
-    if (!list.length) return `<p class="links-empty">${mine ? "还没有友链" : "TA 还没有友链"}</p>`;
-    return `<ul class="links">${list.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a></li>`).join("")}</ul>`;
+    if (!list.length) return `<p class="links-empty">${mine ? "还没有友链 · 在「编辑资料」里添加" : "TA 还没有友链"}</p>`;
+    return `<ul class="links">${list.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer nofollow">${PX.icon("share", 12)}${esc(l.name)}</a></li>`).join("")}</ul>`;
   }
 
   // ---- charms: the counter gives them; here they hang from a rail, and I choose which ----
@@ -585,15 +587,6 @@
         <span class="charm-tip">${esc(charmName(k))}</span></div>`;
     }).join("");
   }
-  function pickHtml() {
-    const c = charmInfo();
-    if (!c) return `<p class="muted">柜台还在准备，请稍等</p>`;
-    const got = c.drinks.filter((d) => c.owned[d.key]);
-    if (!got.length) return `<p class="muted">还没有挂件。</p><button class="pb sun sm" data-act="cafe">${PX.icon("pin", 12)}去柜台看看</button>`;
-    return `<p class="muted">点一下挂上或取下 · 最多挂 ${c.showMax} 个（${c.shown.length}/${c.showMax}）· 也会挂在名牌下面</p>
-      <div class="charm-grid">${got.map((d) => `<button type="button" class="cg" data-charm="${d.key}" aria-pressed="${c.shown.includes(d.key)}" title="${esc(d.name)}">
-        <span class="cg-art" data-ck="${d.key}"></span><span>${esc(d.name)}</span><small>×${c.owned[d.key]}</small></button>`).join("")}</div>`;
-  }
   function paintCharms() {
     feedEl.querySelectorAll("[data-ck]").forEach((el) => {
       if (el.firstChild) return;
@@ -601,17 +594,6 @@
       if (cv) el.appendChild(cv);
     });
   }
-  function toggleCharm(key) {
-    const c = charmInfo();
-    if (!c) return;
-    const shown = c.shown.slice();
-    const i = shown.indexOf(key);
-    if (i >= 0) shown.splice(i, 1);
-    else if (shown.length < c.showMax) shown.push(key);
-    else { toast("warn", `最多挂 ${c.showMax} 个，先取下一个吧`); return; }
-    window.__shop.setCharms(shown);
-  }
-
   // the hanging motion: the string (a1) swings like a pendulum whose speed depends on its length,
   // and the charm (a2) lags behind the string's acceleration, which gives it its weight
   let charmRaf = 0;
@@ -686,12 +668,7 @@
     const sc = $(".feed-scroll", feedEl);
     if (sc) sc.scrollTop = top;
   }
-  function setMyAv(av) {
-    st.myAv = av;
-    try { localStorage.setItem("fs_feed_av", av); } catch {}
-    if (connected) request("avatar", { av }).catch(fail);
-    redrawMe();
-  }
+
   // on connecting: the server's choice wins (it follows an X account across devices); a browser that chose
   // one before avatars were kept on the server hands its choice over once
   async function syncMyAv() {
@@ -709,64 +686,102 @@
     } catch {}
   }
 
-  // the avatar editor: its own small pixel window with three ways in — a preset, the 16 x 16 board, or a picture
+  // ---------- 编辑资料: one pixel window for everything on my profile ----------
+  // Four sections side by side (头像 · 昵称 · 挂件 · 友链); nothing is sent until 保存, and 取消 drops it all.
+  // The avatar section keeps its three ways in: a preset, the 16 x 16 board, or a picture through pixelize.js.
   const avLayer = document.createElement("div");
   avLayer.className = "composer-layer av-layer";
   avLayer.hidden = true;
   document.body.appendChild(avLayer);
   let onAvPaste = null;
+  const LINKS_MAX = 8;
   function closeAvEditor() {
     avLayer.hidden = true;
     avLayer.innerHTML = "";
     if (onAvPaste) document.removeEventListener("paste", onAvPaste);
     onAvPaste = null;
   }
-  function openAvEditor(tab = "preset") {
+  function openProfileEditor(section = "avatar") {
     closeAvEditor();
     ME.name = window.__shop.name();
+    const mine = st.mineData?.profile;
+    // what is being edited; compared with these starting values on save
+    const start = { av: st.myAv, name: ME.name, links: (mine?.links || []).map((l) => ({ ...l })), shown: [...myShown()] };
+    let name = start.name;
+    const links = start.links.map((l) => ({ ...l }));
+    const shown = [...start.shown];
+    // the avatar: a preset or my saved drawing, or "draft" once the board has been drawn on or a picture imported
     const drawn = savedDrawing();
     const choices = drawn ? [...AV_KEYS, drawn] : AV_KEYS;
-    let sel = st.myAv; // a choice above, or "draft" once the board has been drawn on or a picture imported
-    const start = PX.AVATARS[avKey(st.myAv)];
-    const px = start && validRows(start.rows) ? start.rows.map((r) => [...r]) : Array.from({ length: AV_N }, () => Array(AV_N).fill("."));
-    let bg = start ? PXIZE.closestHex(start.bg, AV_BGS) : AV_BGS[0];
+    let sel = st.myAv;
+    const first = PX.AVATARS[avKey(st.myAv)];
+    const px = first && validRows(first.rows) ? first.rows.map((r) => [...r]) : Array.from({ length: AV_N }, () => Array(AV_N).fill("."));
+    let bg = first ? PXIZE.closestHex(first.bg, AV_BGS) : AV_BGS[0];
     let ink = "k";
+    let avMode = "preset";
     const SC = 12;
-    const TABS = [["preset", "预设头像"], ["draw", "像素画板"], ["import", "图片导入"]];
+    const SECTIONS = [["avatar", "头像"], ["name", "昵称"], ["charms", "挂件"], ["links", "友链"]];
+    const MODES = [["preset", "预设"], ["draw", "画板"], ["import", "导入图片"]];
+    const c = charmInfo();
+    const owned = c ? c.drinks.filter((d) => c.owned[d.key]) : [];
     avLayer.innerHTML = `
       <form class="composer avwin pw c-sun" role="dialog" aria-modal="true" aria-labelledby="avw-t" novalidate>
-        <div class="pw-title"><span class="pw-badge">${PX.icon("face", 18)}</span><span class="pw-name" id="avw-t">换头像</span><span class="pw-sub">AVATAR</span><span class="pw-seam"></span>
+        <div class="pw-title"><span class="pw-badge">${PX.icon("face", 18)}</span><span class="pw-name" id="avw-t">编辑资料</span><span class="pw-sub">PROFILE</span><span class="pw-seam"></span>
           <span class="pw-keys"><button type="button" class="pw-key" data-d="cancel" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
         <div class="pw-body">
-          <div class="who"><span class="avd-prev"></span><span>${esc(ME.name)} <span class="muted">${uid(ME)}</span><br /><span class="muted">论坛头像 · 动态、评论、主页都用它</span></span></div>
-          <div class="ptabs" role="tablist">${TABS.map(([k, n]) => `<button type="button" class="ptab" role="tab" data-t="${k}" aria-selected="${k === tab}">${n}</button>`).join("")}</div>
-          <div class="avw-pane" data-pane="preset"><div class="avs">${choices.map((k) => `<button type="button" data-av="${esc(k)}" aria-pressed="${k === sel}" title="${esc(PX.AVATARS[avKey(k)].name)}">${avHtml(k, 32)}</button>`).join("")}</div></div>
-          <div class="avw-pane av-draw" data-pane="draw">
-            <div class="avd-main">
-              <canvas width="${AV_N * SC}" height="${AV_N * SC}" aria-label="头像画板，16 × 16 格"></canvas>
-              <div class="avd-side">
-                <span class="avd-cap">底色</span>
-                <div class="avd-bgs">${AV_BGS.map((c) => `<button type="button" data-bg="${c}" style="background:${c}" aria-label="底色 ${c}" aria-pressed="${c === bg}"></button>`).join("")}</div>
-                <button type="button" class="pb sm" data-d="clear">清空</button>
+          <div class="who"><span class="avd-prev"></span><span><b class="pe-name"></b> <span class="muted">${uid(ME)}</span><br /><span class="muted">${ME.handle ? "X 账号 @" + esc(ME.handle) + " 不会因此改变" : "动态、评论和主页都用这份资料"}</span></span></div>
+          <div class="ptabs" role="tablist">${SECTIONS.map(([k, n]) => `<button type="button" class="ptab" role="tab" data-s="${k}" aria-selected="${k === section}">${n}</button>`).join("")}</div>
+
+          <div class="pe-pane" data-pane="avatar">
+            <div class="pe-modes" role="group" aria-label="头像来源">${MODES.map(([k, n]) => `<button type="button" class="tog" data-m="${k}" aria-pressed="${k === avMode}">${n}</button>`).join("")}</div>
+            <div class="avw-pane" data-mode="preset"><div class="avs">${choices.map((k) => `<button type="button" data-av="${esc(k)}" aria-pressed="${k === sel}" title="${esc(PX.AVATARS[avKey(k)].name)}">${avHtml(k, 32)}</button>`).join("")}</div></div>
+            <div class="avw-pane av-draw" data-mode="draw">
+              <div class="avd-main">
+                <canvas width="${AV_N * SC}" height="${AV_N * SC}" aria-label="头像画板，16 × 16 格"></canvas>
+                <div class="avd-side">
+                  <span class="avd-cap">底色</span>
+                  <div class="avd-bgs">${AV_BGS.map((x) => `<button type="button" data-bg="${x}" style="background:${x}" aria-label="底色 ${x}" aria-pressed="${x === bg}"></button>`).join("")}</div>
+                  <button type="button" class="pb sm" data-d="clear">清空</button>
+                </div>
+              </div>
+              <div class="avd-inks">${AV_INKS.map((ch) => `<button type="button" data-ink="${ch}" style="background:${PX.PAL[ch]}" aria-label="颜色 ${PX.PAL[ch]}" aria-pressed="${ch === ink}"></button>`).join("")}<button type="button" data-ink="." class="erase" aria-label="橡皮" aria-pressed="false">✕</button></div>
+            </div>
+            <div class="avw-pane" data-mode="import">
+              <button type="button" class="avw-drop" data-d="import">${PX.icon("post", 24)}<span>选择图片 · 拖到这里 · 或直接粘贴</span><small>自动变成 16 × 16 像素头像</small></button>
+              <input type="file" accept="image/*" hidden />
+              <div class="avd-imp" hidden>
+                <span class="avw-src"></span>
+                <label><input type="checkbox" data-o="removeBg" checked />去背景</label>
+                <label><input type="checkbox" data-o="outline" checked />描边</label>
+                <label>颜色 <select data-o="colors"><option value="4">4</option><option value="6">6</option><option value="8" selected>8</option><option value="12">12</option><option value="0">全部</option></select></label>
+                <button type="button" class="pb sm" data-m="draw">${PX.icon("post", 12)}去画板接着改</button>
               </div>
             </div>
-            <div class="avd-inks">${AV_INKS.map((ch) => `<button type="button" data-ink="${ch}" style="background:${PX.PAL[ch]}" aria-label="颜色 ${PX.PAL[ch]}" aria-pressed="${ch === ink}"></button>`).join("")}<button type="button" data-ink="." class="erase" aria-label="橡皮" aria-pressed="false">✕</button></div>
           </div>
-          <div class="avw-pane" data-pane="import">
-            <button type="button" class="avw-drop" data-d="import">${PX.icon("post", 24)}<span>选择图片 · 拖到这里 · 或直接粘贴</span><small>自动变成 16 × 16 像素头像</small></button>
-            <input type="file" accept="image/*" hidden />
-            <div class="avd-imp" hidden>
-              <span class="avw-src"></span>
-              <label><input type="checkbox" data-o="removeBg" checked />去背景</label>
-              <label><input type="checkbox" data-o="outline" checked />描边</label>
-              <label>颜色 <select data-o="colors"><option value="4">4</option><option value="6">6</option><option value="8" selected>8</option><option value="12">12</option><option value="0">全部</option></select></label>
-              <button type="button" class="pb sm" data-t="draw">${PX.icon("post", 12)}去画板接着改</button>
-            </div>
+
+          <div class="pe-pane" data-pane="name">
+            <label class="pe-field">昵称<input class="pin" id="pe-name" maxlength="12" autocomplete="off" /></label>
+            <p class="muted pe-note">最多 12 个字 · 会显示在动态、评论、主页和你的名牌上</p>
           </div>
+
+          <div class="pe-pane" data-pane="charms">
+            ${!c ? `<p class="muted">柜台还在准备，请稍等</p>`
+              : !owned.length ? `<p class="muted pe-note">还没有挂件 · 在一楼柜台买杯喝的，就会送一个</p>`
+              : `<p class="muted pe-note pe-count"></p>
+                <div class="charm-grid">${owned.map((d) => `<button type="button" class="cg" data-charm="${d.key}" aria-pressed="false" title="${esc(d.name)}">
+                  <span class="cg-art" data-ck="${d.key}"></span><span>${esc(d.name)}</span><small>×${c.owned[d.key]}</small></button>`).join("")}</div>`}
+          </div>
+
+          <div class="pe-pane" data-pane="links">
+            <ol class="pe-links"></ol>
+            <button type="button" class="pb sm" data-d="add-link">${PX.icon("share", 12)}添加友链</button>
+            <p class="muted pe-note">最多 ${LINKS_MAX} 条 · 地址以 http:// 或 https:// 开头 · 用 ↑ ↓ 调整顺序</p>
+          </div>
+
           <p class="hint" aria-live="polite"></p>
           <div class="foot"><span class="sp"></span>
             <button type="button" class="pb" data-d="cancel">取消</button>
-            <button type="submit" class="pb sage">${PX.icon("check", 12)}用这个</button></div>
+            <button type="submit" class="pb sage">${PX.icon("check", 12)}保存</button></div>
         </div>
       </form>`;
     avLayer.hidden = false;
@@ -775,12 +790,17 @@
     const g = cv.getContext("2d");
     const hint = (t, ok) => { const h = $(".hint", form); h.textContent = t; h.classList.toggle("ok", !!ok); };
     const rowsOf = () => px.map((r) => r.join(""));
-    const show = (t) => {
-      tab = t;
-      form.querySelectorAll("[role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.t === t)));
-      form.querySelectorAll(".avw-pane").forEach((p) => { p.hidden = p.dataset.pane !== t; });
+    const showSection = (s) => {
+      form.querySelectorAll("[data-s]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.s === s)));
+      form.querySelectorAll(".pe-pane").forEach((p) => { p.hidden = p.dataset.pane !== s; });
+    };
+    const showMode = (m) => {
+      avMode = m;
+      form.querySelectorAll("[data-m]").forEach((b) => { if (b.closest(".pe-modes")) b.setAttribute("aria-pressed", String(b.dataset.m === m)); });
+      form.querySelectorAll(".avw-pane").forEach((p) => { p.hidden = p.dataset.mode !== m; });
     };
     const preview = () => {
+      $(".pe-name", form).textContent = name || "（未填写）";
       if (sel !== "draft") { $(".avd-prev", form).innerHTML = avHtml(sel, 48); return; }
       PX.AVATARS.__draft = { name: "", bg, rows: rowsOf() };
       $(".avd-prev", form).innerHTML = PX.avatar("__draft", 48);
@@ -845,7 +865,8 @@
       src = bmp;
       $(".avw-src", imp).textContent = f.name ? f.name.slice(0, 18) : "粘贴的图片";
       imp.hidden = false;
-      show("import");
+      showSection("avatar");
+      showMode("import");
       convert();
       hint("转好啦 · 可以调一调，或者去画板接着改", true);
     }
@@ -857,10 +878,39 @@
     onAvPaste = (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); load(f); } };
     document.addEventListener("paste", onAvPaste);
 
+    // nickname
+    const nameInput = $("#pe-name", form);
+    nameInput.value = name;
+    nameInput.oninput = () => { name = nameInput.value; preview(); };
+
+    // charms: which ones hang (the counter gives them)
+    const syncCharms = () => {
+      form.querySelectorAll("[data-charm]").forEach((b) => b.setAttribute("aria-pressed", String(shown.includes(b.dataset.charm))));
+      const n = $(".pe-count", form);
+      if (n && c) n.textContent = `点一下挂上或取下 · 最多挂 ${c.showMax} 个（${shown.length}/${c.showMax}）· 挂件会挂在主页和名牌下面`;
+    };
+    form.querySelectorAll("[data-ck]").forEach((el) => { const x = window.__shop.charmCanvas(el.dataset.ck, 2); if (x) el.appendChild(x); });
+
+    // friend links, in the order they show
+    const linkList = $(".pe-links", form);
+    const renderLinks = () => {
+      linkList.innerHTML = links.map((l, i) => `<li data-i="${i}">
+        <input class="pin" data-f="name" maxlength="16" placeholder="名称" value="${esc(l.name)}" aria-label="第 ${i + 1} 条友链的名称" />
+        <input class="pin" data-f="url" maxlength="200" placeholder="https://" value="${esc(l.url)}" aria-label="第 ${i + 1} 条友链的地址" inputmode="url" />
+        <span class="pe-link-keys"><button type="button" class="pb sm sq" data-l="up" aria-label="上移" ${i ? "" : "disabled"}>↑</button><button type="button" class="pb sm sq" data-l="down" aria-label="下移" ${i < links.length - 1 ? "" : "disabled"}>↓</button><button type="button" class="pb sm sq" data-l="del" aria-label="删除这条">${PX.icon("trash", 12)}</button></span>
+      </li>`).join("") || `<li class="muted pe-empty">还没有友链</li>`;
+      $("[data-d=add-link]", form).disabled = links.length >= LINKS_MAX;
+    };
+    linkList.oninput = (e) => {
+      const li = e.target.closest("[data-i]");
+      if (li && e.target.dataset.f) links[Number(li.dataset.i)][e.target.dataset.f] = e.target.value;
+    };
+
     form.onclick = (e) => {
       const b = e.target.closest("button");
       if (!b || b.type === "submit") return;
-      if (b.dataset.t) show(b.dataset.t);
+      if (b.dataset.s) showSection(b.dataset.s);
+      else if (b.dataset.m) showMode(b.dataset.m);
       else if (b.dataset.av) {
         sel = b.dataset.av;
         form.querySelectorAll("[data-av]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
@@ -871,26 +921,80 @@
       }
       else if (b.dataset.ink) { ink = b.dataset.ink; form.querySelectorAll("[data-ink]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }
       else if (b.dataset.bg) { bg = b.dataset.bg; form.querySelectorAll("[data-bg]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); toDraft(); paint(); }
+      else if (b.dataset.charm) {
+        const k = b.dataset.charm;
+        const i = shown.indexOf(k);
+        if (i >= 0) shown.splice(i, 1);
+        else if (shown.length < c.showMax) shown.push(k);
+        else { hint(`最多挂 ${c.showMax} 个，先取下一个吧`); return; }
+        hint("");
+        syncCharms();
+      }
+      else if (b.dataset.l) {
+        const i = Number(b.closest("[data-i]").dataset.i);
+        if (b.dataset.l === "del") links.splice(i, 1);
+        else {
+          const j = b.dataset.l === "up" ? i - 1 : i + 1;
+          [links[i], links[j]] = [links[j], links[i]];
+        }
+        renderLinks();
+      }
+      else if (b.dataset.d === "add-link") {
+        if (links.length >= LINKS_MAX) return;
+        links.push({ name: "", url: "" });
+        renderLinks();
+        linkList.querySelector("li:last-child [data-f=name]")?.focus();
+      }
       else if (b.dataset.d === "import") file.click();
       else if (b.dataset.d === "clear") { px.forEach((r) => r.fill(".")); toDraft(); paint(); }
       else if (b.dataset.d === "cancel") closeAvEditor();
     };
-    form.onsubmit = (e) => {
+    const save = $("[type=submit]", form);
+    form.onsubmit = async (e) => {
       e.preventDefault();
+      if (save.classList.contains("is-loading")) return;
+      // check everything first, and show the section that needs fixing
+      const nm = name.trim();
+      if (!nm) { showSection("name"); hint("昵称不能为空"); nameInput.focus(); return; }
+      const cleanLinks = links.map((l) => ({ name: l.name.trim(), url: l.url.trim() })).filter((l) => l.name || l.url);
+      const bad = cleanLinks.findIndex((l) => !l.name || !/^https?:\/\/[^\s]+\.[^\s]+/i.test(l.url));
+      if (bad >= 0) { showSection("links"); hint(`第 ${bad + 1} 条友链需要名称和 http(s) 开头的地址`); return; }
       let av = sel;
       if (sel === "draft") {
-        if (rowsOf().every((r) => /^\.+$/.test(r))) { hint("先画点什么吧"); return; }
-        try { localStorage.setItem("fs_custom_av", JSON.stringify({ rows: rowsOf(), bg })); } catch {}
+        if (rowsOf().every((r) => /^\.+$/.test(r))) { showSection("avatar"); hint("头像先画点什么吧"); return; }
         av = encodeAv(rowsOf(), bg);
       }
+      if (avKey(av) !== av) av = ME.av;
+      const changes = {};
+      if (av !== start.av) changes.av = av;
+      if (nm !== start.name) changes.name = nm;
+      if (JSON.stringify(cleanLinks) !== JSON.stringify(start.links)) changes.links = cleanLinks;
+      const charmsChanged = shown.join() !== start.shown.join();
+      if (!Object.keys(changes).length && !charmsChanged) { closeAvEditor(); return; }
+      save.classList.add("is-loading");
+      try {
+        if (Object.keys(changes).length) await request("save", changes);
+      } catch (error) {
+        hint(error.message);
+        save.classList.remove("is-loading");
+        return;
+      }
+      if (sel === "draft") { try { localStorage.setItem("fs_custom_av", JSON.stringify({ rows: rowsOf(), bg })); } catch {} }
+      if (changes.av) { st.myAv = av; try { localStorage.setItem("fs_feed_av", av); } catch {} }
+      if (changes.name) { window.__shop.setName(nm); ME.name = nm; }
+      if (charmsChanged) window.__shop.setCharms(shown);
       closeAvEditor();
-      setMyAv(avKey(av) === av ? av : ME.av);
-      toast("check", "头像换好啦");
+      toast("check", "资料已保存");
+      redrawMe();
+      loadMine();
     };
     avLayer.onclick = (e) => { if (e.target === avLayer) closeAvEditor(); };
-    show(tab);
+    renderLinks();
+    syncCharms();
+    showSection(section);
+    showMode(avMode);
     paint();
-    setTimeout(() => $(`[role=tab][aria-selected=true]`, form)?.focus(), 30);
+    setTimeout(() => $(`[data-s][aria-selected=true]`, form)?.focus(), 30);
   }
 
   // ---------- composer ----------
@@ -1042,9 +1146,7 @@
       const mineShown = st.open && (st.view ? st.view.of === null : st.tab === "mine");
       if (!mineShown) return;
       const stage = $(".charm-stage", feedEl);
-      const pick = $(".charm-pick", feedEl);
       if (stage) stage.innerHTML = stageHtml(myShown(), true);
-      if (pick) pick.innerHTML = pickHtml();
       paintCharms();
       startCharms();
     },
@@ -1077,7 +1179,7 @@
     close,
     compose,
     profile,
-    editAvatar: openAvEditor,
+    editProfile: openProfileEditor,
     share(p, info) {
       open();
       compose({ id: p.id, name: info.name, rare: info.rare || 1, art: p.art, pot: p.pot, status: p.status, by: p.plantedBy, floor: info.floor });
