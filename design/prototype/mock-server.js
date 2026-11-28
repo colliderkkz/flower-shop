@@ -21,7 +21,7 @@
 
   // ---------- the feed ----------
   const PEOPLE = {
-    u1aaaaaa0001: { name: "小葵", av: "bud", charms: ["latte", "cocoa"] },
+    u1aaaaaa0001: { name: "小葵", av: "bud", charms: ["latte", "cocoa"], links: [{ name: "小葵的向日葵日记", url: "https://example.com/sunflower" }] },
     u2bbbbbb0002: { name: "momo", av: "bee", charms: ["matcha"] },
     u3cccccc0003: { name: "夜猫子", av: "snail", charms: [] },
     u4dddddd0004: { name: "阿蓝", av: "cloud", charms: ["americano", "strawberry", "osmanthus"] },
@@ -49,12 +49,16 @@
   }
   let feed = load("fs_proto_feed", null) || seedFeed();
   const avatars = load("fs_proto_avatars", {});
-  const persist = () => { save("fs_proto_feed", feed); save("fs_proto_avatars", avatars); };
+  const profiles = load("fs_proto_profiles", {}); // owner -> { name, links }
+  const persist = () => { save("fs_proto_feed", feed); save("fs_proto_avatars", avatars); save("fs_proto_profiles", profiles); };
+  const cleanLinks = (v) => Array.isArray(v) && v.length <= 8 && v.every((l) => l && typeof l.name === "string" && l.name.trim()
+    && Array.from(l.name.trim()).length <= 16 && typeof l.url === "string" && /^https?:\/\//i.test(l.url.trim())) ? v.map((l) => ({ name: l.name.trim(), url: l.url.trim() })) : null;
 
   function handleFeed(m, myName) {
     const avatarOf = (author, fallback) => avatars[author] || fallback;
+    const nameOf = (author, fallback) => profiles[author]?.name || fallback;
     const item = (row) => ({ id: row.id, at: row.at, text: row.body, author: { id: row.author === ME ? "me" : "#" + row.author.slice(-6),
-      name: row.author === ME ? myName : row.name, handle: row.handle, av: avatarOf(row.author, row.av) } });
+      name: nameOf(row.author, row.author === ME ? myName : row.name), handle: row.handle, av: avatarOf(row.author, row.av) } });
     const postsBy = (author, before) => {
       const sel = feed.items.filter((r) => !r.parent && r.id < before && (!author || r.author === author)).sort((a, b) => b.id - a.id).slice(0, 21);
       return { more: sel.length > 20, posts: sel.slice(0, 20).map((r) => ({ ...item(r), kind: "user", flower: r.flower, flags: isOwner ? (feed.flags[r.id] || []).length : 0,
@@ -70,8 +74,19 @@
       const author = row ? row.author : ME;
       const latest = feed.items.filter((r) => r.author === author).sort((a, b) => b.id - a.id)[0];
       const self = author === ME;
-      return { profile: { author: { id: self ? "me" : "#" + author.slice(-6), name: self ? myName : latest?.name || "路人", handle: "", av: avatarOf(author, latest?.av || "") },
-        charms: self ? perks.shown : PEOPLE[author]?.charms || [], links: [] }, ...postsBy(author, before) };
+      return { profile: { author: { id: self ? "me" : "#" + author.slice(-6), name: nameOf(author, self ? myName : latest?.name || "路人"), handle: "", av: avatarOf(author, latest?.av || "") },
+        charms: self ? perks.shown : PEOPLE[author]?.charms || [], links: profiles[author]?.links || PEOPLE[author]?.links || [] }, ...postsBy(author, before) };
+    }
+    if (m.op === "save") {
+      if (m.av !== undefined && !avatarOk(m.av)) throw Error("这个头像用不了，换一个试试");
+      if (m.name !== undefined && !String(m.name).trim()) throw Error("昵称不能为空");
+      const links = m.links === undefined ? undefined : cleanLinks(m.links);
+      if (links === null) throw Error("友链需要名称和 http(s) 开头的地址，最多 8 条");
+      if (m.av !== undefined) avatars[ME] = m.av;
+      const cur = profiles[ME] || { name: "", links: [] };
+      profiles[ME] = { name: m.name !== undefined ? Array.from(String(m.name).trim()).slice(0, 12).join("") : cur.name, links: links ?? cur.links };
+      persist();
+      return {};
     }
     if (m.op === "avatar") {
       if (!avatarOk(m.av)) throw Error("这个头像用不了，换一个试试");
