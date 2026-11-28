@@ -125,7 +125,7 @@
     return `<button class="fcard r${rare} ${f.gone ? "gone" : ""}" data-plant="${f.id}" ${f.gone ? 'aria-disabled="true"' : ""} aria-label="${esc(f.name)}${f.gone ? "（已不在花铺）" : "，在花铺中查看"}">
       <span class="well" data-art="${esc(f.art)}" data-pot="${f.pot}"></span>
       <span class="meta">
-        <span class="t"><b>${esc(f.name)}</b><small>${f.floor}F</small><span class="pips">${"<i></i>".repeat(rare)}</span></span>
+        <span class="t"><b>${esc(f.name)}</b><small>${f.floor === window.__shop.greenhouseFloor() ? "温室" : f.floor + "F"}</small><span class="pips">${"<i></i>".repeat(rare)}</span></span>
         <span class="row2"><span class="meter ${status === 3 ? "bloom" : ""}">${[1, 2, 3].map((i) => `<i class="${i <= status ? "on" : ""}"></i>`).join("")}</span>${["", "种子", "发芽", "开花"][status]}</span>
         <span class="row3">${PX.icon("plant", 12)}${esc(f.by || "路人")} 种的</span>
       </span>
@@ -302,8 +302,8 @@
     const fl = window.__shop.floors().slice().reverse();
     // a greenhouse you cannot use yet carries a little key
     const ghLocked = !window.__shop.greenhouseOpen();
-    floorsEl.innerHTML = `<div class="cap">楼层导览</div>` + fl.map((f) => { const lock = f.key === "green" && ghLocked; return `<button class="fl ${f.key === "green" ? "gh" : ""} ${lock ? "locked" : ""}" data-k="${f.k}" aria-current="${f.k === currentFloor}" aria-label="${f.k + 1} 楼 ${f.name}${lock ? "（未开放）" : ""}，${f.count} 盆花" ${lock ? 'title="在一楼柜台任意消费一次就能解锁温室"' : ""}>
-      <span class="n">${f.k + 1}F</span><span>${f.name}${lock ? PX.icon("key", 12) : ""}</span><span class="c">${f.count ? PX.icon("sprout", 12) + f.count : ""}</span></button>`; }).join("");
+    floorsEl.innerHTML = `<div class="cap">楼层导览</div>` + fl.map((f) => { const lock = f.key === "green" && ghLocked; return `<button class="fl ${f.key === "green" ? "gh" : ""} ${lock ? "locked" : ""}" data-k="${f.k}" aria-current="${f.k === currentFloor}" aria-label="${f.key === "green" ? "顶楼" : f.k + 1 + " 楼"} ${f.name}${lock ? "（未开放）" : ""}，${f.count} 盆花" ${lock ? 'title="在一楼柜台任意消费一次就能解锁温室"' : ""}>
+      <span class="n">${f.key === "green" ? "顶" : f.k + 1 + "F"}</span><span>${f.name}${lock ? PX.icon("key", 12) : ""}</span><span class="c">${f.count ? PX.icon("sprout", 12) + f.count : ""}</span></button>`; }).join("");
   }
   function setCurrentFloor(floor) {
     if (currentFloor === floor) return;

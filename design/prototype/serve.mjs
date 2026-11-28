@@ -39,7 +39,7 @@ function mockState() {
   spots.forEach(([x, y], i) => fl(keys[i % keys.length], x, y, { plantedBy: names[i % names.length], status: i % 5 === 3 ? "sprout" : i % 7 === 4 ? "seed" : "bloom", pot: i % 4, water: i % 3, note: i % 3 === 0 ? "今天也要好好长大" : "" }));
   P({ kind: "jelly", art: templateArt(TEMPLATES.find((x) => x.kind === "jelly").key), x: 200, y: 140 });
   return { plants, ledger: [], stats: { seeds: 128, claimed: 31, online: 4 },
-    config: { flower: { on: true, draw: true, only: null }, jelly: { on: true, draw: true, only: null }, furniture: { on: true, draw: true, only: null }, house: { stories: 8, width: 320, greenhouse: 8 } },
+    config: { flower: { on: true, draw: true, only: null }, jelly: { on: true, draw: true, only: null }, furniture: { on: true, draw: true, only: null }, house: { floors: 7, stories: 8, width: 320, greenhouse: 8 } },
     serverTime: now };
 }
 

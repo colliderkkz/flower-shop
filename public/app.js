@@ -95,7 +95,8 @@
     return m >= 2 && m <= 4 ? "spring" : m >= 5 && m <= 7 ? "summer" : m >= 8 && m <= 10 ? "autumn" : "winter";
   }
   const nowSeason = () => seasonAt(Date.now());
-  // the greenhouse floor (1 = 1F), 0 for none; the top floor unless the owner picked another
+  // the greenhouse floor (1 = 1F), 0 for none: always the top floor, above the owner's ordinary floors
+  // (house.floors); the server keeps it there (cleanHouse in src/index.ts)
   function greenhouseFloor() {
     const h = shop.config && shop.config.house;
     return h && Number.isInteger(h.greenhouse) ? h.greenhouse : MAX_STORIES;
@@ -1023,8 +1024,8 @@
       }
     }
     if (T.key !== "shop" && T.key !== "green") { R(c, l, fy - 3, r - l, 3, T.base); R(c, l, fy - 4, r - l, 1, T.pat); }
-    // the floor's plaque, right of the stairs
-    if (k > 0) {
+    // the floor's plaque, right of the stairs; the greenhouse on top has its own sign instead of a number
+    if (k > 0 && T.key !== "green") {
       const n = String(k + 1) + "F";
       const w = n.length * 4 + 3;
       R(c, 134, top + 4 + (k >= topStory ? 4 : 0), w, 9, "#4f6fae"); R(c, 135, top + 5 + (k >= topStory ? 4 : 0), w - 2, 7, "#6d8fd0");
@@ -1887,7 +1888,7 @@
     a.bubble = text;
     a.bubbleUntil = performance.now() + 3500;
   }
-  const greenhouseHint = () => (greenhouseFloor() ? `反季花请放在 ${greenhouseFloor()} 楼温室` : "温室尚未开放，反季花暂时无法摆放");
+  const greenhouseHint = () => (greenhouseFloor() ? "反季花请放在顶楼温室" : "温室尚未开放，反季花暂时无法摆放");
 
   // ---------- perks: what I bought at the counter (the server keeps it; see src/perks.ts) ----------
   let menu = null; // /api/drinks
@@ -2082,7 +2083,7 @@
       : `<span>${esc(p.plantedBy || "路人")}</span>`;
     const facts = [
       flower || p.plantedBy ? `<div>${PX.icon("plant", 12)}<span class="who">${who}</span> 种的</div>` : "",
-      p.season ? `<div>${PX.icon("sun", 12)}${SEASON_NAMES[p.season]}季花 · ${floor}F${floor === greenhouseFloor() ? " 温室" : ""}</div>` : `<div>${PX.icon("pin", 12)}${floor}F</div>`,
+      p.season ? `<div>${PX.icon("sun", 12)}${SEASON_NAMES[p.season]}季花 · ${floor === greenhouseFloor() ? "顶楼温室" : floor + "F"}</div>` : `<div>${PX.icon("pin", 12)}${floor === greenhouseFloor() ? "顶楼温室" : floor + "F"}</div>`,
       p.claimedBy ? `<div>${PX.icon("heart", 12)}${esc(p.claimedBy)} 认领了</div>` : "",
     ].join("");
     pop.innerHTML = `
@@ -2334,7 +2335,7 @@
             data-season="${se}" title="${se === nowSeason() ? "当季" : "温室"}">${SEASON_NAMES[se]}</button>`).join("")}</div>
           <span class="muted">收集 ${allFlowers.filter((t) => got[t.key]).length}/${allFlowers.length}</span>
         </div>
-        <div class="deck-season muted">${SEASON_NAMES[nowSeason()]}季小花免费送${greenhouseFloor() ? ` · ${greenhouseFloor()}F温室可种四季花` : " · 未开设温室"}</div>
+        <div class="deck-season muted">${SEASON_NAMES[nowSeason()]}季小花免费送${greenhouseFloor() ? " · 顶楼温室可种四季花" : " · 未开设温室"}</div>
         ${canPlantSeason(ed.season) ? "" : `<div class="deck-lock">
           <span class="dl-ico">${PX.icon("key", 12)}</span>
           <span class="dl-txt">${SEASON_NAMES[ed.season]}季花不是当季的，要${greenhouseOpenForMe() ? "" : "先解锁温室，再"}买${SEASON_NAMES[ed.season]}季种子包，种在温室里。${greenhouseOpenForMe() ? "" : "<br>在柜台任意消费一次，温室就开放啦。"}</span>
@@ -2593,7 +2594,7 @@
       }).join("");
     }
     const gh = !greenhouseFloor() ? `${PX.icon("warn", 12)}店主暂时没开设温室`
-      : greenhouseOpenForMe() ? `${PX.icon("check", 12)}${greenhouseFloor()}F 温室已为你开放` : `${PX.icon("key", 12)}温室未开放 · 在柜台任意消费一次即可解锁`;
+      : greenhouseOpenForMe() ? `${PX.icon("check", 12)}顶楼温室已为你开放` : `${PX.icon("key", 12)}温室未开放 · 在柜台任意消费一次即可解锁`;
     const badge = charmUrl("latte");
     editor.innerHTML = `
       <div class="pw-title t-sun"><span class="pw-badge">${badge ? `<img src="${badge}" alt="" style="width:18px;image-rendering:pixelated" />` : PX.icon("face", 18)}</span><span class="pw-name">花铺柜台</span><span class="pw-sub">CAFÉ</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="cafe-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
@@ -2638,8 +2639,8 @@
     tone([659, 880, 1175], 0.05);
     const d = b.kind === "drink" && menu && menu.drinks.find((x) => x.key === b.key);
     sayMine(d ? `买到${d.name}啦` : `买到${SEASON_NAMES[b.key]}季种子`);
-    const gh = greenhouseNow ? `温室开放啦！${greenhouseFloor()}F 温室现在可以种四季花了。` : "";
-    const ghHtml = gh && `<b>温室开放啦！</b>${greenhouseFloor()}F 温室现在可以种四季花了。`;
+    const gh = greenhouseNow ? "温室开放啦！顶楼温室现在可以种四季花了。" : "";
+    const ghHtml = gh && "<b>温室开放啦！</b>顶楼温室现在可以种四季花了。";
     const pic = d && charmUrl(d.key);
     cafeNote = d
       ? `${pic ? `<span class="cn-charm"><img src="${pic}" alt="" /></span>` : ""}<span>得到「${esc(d.name)}」挂件${b.first && myPerks.shown.includes(d.key) ? "，已经挂到你的动态主页和名牌上" : `，现在有 ×${myPerks.charms[d.key]} 个`}。${ghHtml}</span>`
@@ -2670,17 +2671,20 @@
       const keys = templates.filter((t) => (t.kind || "flower") === k).map((t) => t.key);
       cfg[k] = { on: r.on, draw: r.draw, only: new Set(r.only || keys), keys };
     }
-    // house size: same limits as cleanHouse() in src/index.ts
-    const house = { stories: MAX_STORIES, width: W, greenhouse: greenhouseFloor() };
-    const HOUSE_STEPS = { stories: [2, 12, 1], width: [200, 480, 20], get greenhouse() { return [0, house.stories, 1]; } };
+    // house size: same limits as cleanHouse() in src/index.ts. The greenhouse is not a floor you pick:
+    // it is always one more floor on top of the ordinary ones, or none.
+    const h0 = shop.config && shop.config.house;
+    const house = { floors: h0 && Number.isInteger(h0.floors) ? h0.floors : MAX_STORIES - (greenhouseFloor() ? 1 : 0), width: W, greenhouse: !!greenhouseFloor() };
+    const HOUSE_STEPS = { get floors() { return [house.greenhouse ? 1 : 2, house.greenhouse ? 11 : 12, 1]; }, width: [200, 480, 20] };
     editor.innerHTML = `
       <div class="own-house">
-        ${[["stories", "楼层"], ["width", "宽度"], ["greenhouse", "温室"]].map(([key, label]) => `
+        ${[["floors", "楼层"], ["width", "宽度"]].map(([key, label]) => `
           <span class="step" data-h="${key}">${label}
             <button class="tog" data-d="-1" aria-label="${label}减少">−</button>
             <output></output>
             <button class="tog" data-d="1" aria-label="${label}增加">+</button>
           </span>`).join("")}
+        <button class="tog" id="own-gh" aria-pressed="false" title="温室固定在最顶层，楼层增减时会跟着上下移动">顶楼温室</button>
         <button class="tog" id="own-arrange">摆家具</button>
       </div>
       <div class="own-gh">
@@ -2714,7 +2718,7 @@
       for (const el of editor.querySelectorAll(".own-house .step")) {
         const key = el.dataset.h;
         const [min, max] = HOUSE_STEPS[key];
-        el.querySelector("output").textContent = key === "width" ? house[key] : key === "greenhouse" && !house[key] ? "无" : `${house[key]}层`;
+        el.querySelector("output").textContent = key === "width" ? house[key] : `${house[key]}层`;
         el.querySelector("[data-d='-1']").disabled = house[key] <= min;
         el.querySelector("[data-d='1']").disabled = house[key] >= max;
       }
@@ -2725,7 +2729,6 @@
         b.onclick = () => {
           const [min, max, step] = HOUSE_STEPS[key];
           house[key] = Math.min(max, Math.max(min, house[key] + Number(b.dataset.d) * step));
-          house.greenhouse = Math.min(house.greenhouse, house.stories);
           sync();
         };
       }
@@ -2748,6 +2751,20 @@
       }
     }
     sync();
+    const ghBtn = editor.querySelector("#own-gh");
+    const syncGh = () => {
+      ghBtn.classList.toggle("on", house.greenhouse);
+      ghBtn.setAttribute("aria-pressed", String(house.greenhouse));
+      ghBtn.textContent = house.greenhouse ? "顶楼温室：开" : "顶楼温室：关";
+    };
+    ghBtn.onclick = () => {
+      house.greenhouse = !house.greenhouse;
+      const [min, max] = HOUSE_STEPS.floors;
+      house.floors = Math.min(max, Math.max(min, house.floors));
+      syncGh();
+      sync();
+    };
+    syncGh();
     editor.querySelector("#own-arrange").onclick = () => { closeEditor(); setArranging(true); };
     onPerks = null;
     send({ type: "grants" });
@@ -3248,8 +3265,10 @@
       return d ? charmCanvas([...menu.ring, ...d.art], scale) : null;
     },
     setCharms: (shown) => send({ type: "charms", shown }),
+    setName: (name) => setName(name),
     openCafe: () => openCafe(),
     greenhouseOpen: () => greenhouseOpenForMe(),
+    greenhouseFloor: () => greenhouseFloor(),
     send, ledger: () => shop.ledger, ledgerLine, name: () => myName || "路人",
     online: () => [...avatars.values()].filter(a => !a.leaving).length,
     plants: () => shop.plants,

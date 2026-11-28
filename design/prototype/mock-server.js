@@ -150,6 +150,22 @@
         perks.shown = m.shown.filter((k, i, a) => isDrink(k) && perks.charms[k] && a.indexOf(k) === i).slice(0, SHOW_MAX);
         save("fs_proto_perks", perks);
         this.emit({ type: "perks", perks: perksView() });
+      } else if (m.type === "config" && m.config && typeof m.config === "object") {
+        // the owner's settings (?owner=1); the house works like cleanHouse() and the floor swap in src/index.ts
+        if (!isOwner) return this.emit({ type: "error", code: "owner" });
+        const h = m.config.house || {};
+        const before = STATE.config.house;
+        const on = h.greenhouse === true || Number(h.greenhouse) > 0;
+        const floors = Math.min(on ? 11 : 12, Math.max(on ? 1 : 2, Math.round(Number(h.floors) || before.floors)));
+        const width = Math.min(480, Math.max(200, Math.round((Number(h.width) || before.width) / 10) * 10));
+        const a = before.floors, b = floors, d = (b - a) * 70;
+        if (a !== b) for (const p of STATE.plants) {
+          const k = Math.floor((172 - p.y) / 70);
+          if (k === a) p.y -= d; else if (k === b) p.y += d;
+        }
+        const stories = floors + (on ? 1 : 0);
+        STATE.config = { ...STATE.config, ...m.config, house: { floors, stories, width, greenhouse: on ? stories : 0 } };
+        this.emit({ type: "state", state: STATE });
       } else if (m.type === "profile") {
         this.name = typeof m.name === "string" && m.name ? m.name : this.name;
       }
