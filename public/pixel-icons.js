@@ -45,6 +45,36 @@
       "..p...P..p..",
       "............",
     ],
+    // a backpack: the 背包 (bag) button
+    bag: [
+      "....kkkk....",
+      "...k....k...",
+      ".kkkkkkkkkk.",
+      ".koooooooOk.",
+      ".kooooooOOk.",
+      ".kkkkyykkkk.",
+      ".koooyyooOk.",
+      ".kokkkkkkOk.",
+      ".kokooookOk.",
+      ".kokkkkkkOk.",
+      ".kOOOOOOOOk.",
+      "..kkkkkkkk..",
+    ],
+    // a bottle of jellyfish food (水母营养液): feeding a jellyfish
+    food: [
+      "....kkkk....",
+      "....knnk....",
+      "...kkNNkk...",
+      "....kwck....",
+      "...kwccck...",
+      "..kwbbbbbk..",
+      ".kwbpbbbbBk.",
+      ".kbppbbcbBk.",
+      ".kbbpbbbbBk.",
+      ".kbbbbbbbBk.",
+      "..kBBBBBBk..",
+      "...kkkkkk...",
+    ],
     // a lamp over an armchair: the 装饰 (decorate) button
     decor: [
       "....kkkk....",

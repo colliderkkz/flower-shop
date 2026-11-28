@@ -471,3 +471,47 @@ html.night .cafe-item .ci-art, html.night .cafe-item .ci-tag { --px-ink: #2b2530
 .td-facts .meter i { width: 6px; height: 8px; }
 .td-move { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; line-height: 16px; }
 .td-move select { font: inherit; border: 2px solid var(--ink); background: var(--panel); color: var(--ink); max-width: 100%; }
+
+/* ---------- jellyfish raising: feed, move and release under the details ---------- */
+.td-acts { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.td-acts .cta { min-height: 30px; display: inline-flex; align-items: center; gap: 4px; }
+.td-acts .cta .n { opacity: 0.8; }
+.td-hint { margin-top: 4px; line-height: 16px; min-height: 16px; }
+.td-acts-panel { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding: 6px 8px; background: var(--paper-2); box-shadow: inset 0 0 0 2px var(--paper-3); line-height: 16px; }
+.td-acts-panel.warn { background: var(--rose-hi); box-shadow: inset 0 0 0 2px var(--rose-lo); color: #5c1520; }
+.td-acts-panel.warn b { font-weight: normal; color: var(--rose-deep); }
+.td-tanks { display: flex; flex-wrap: wrap; gap: 4px; }
+.cta.rose { --k: var(--fr-key-rose); --kd: var(--fr-key-rose-down); background-color: var(--rose); color: #5c1520; }
+.cta.rose:hover { background-color: #ffb0b6; }
+.cta:disabled { filter: grayscale(0.6); opacity: 0.6; cursor: default; }
+.linkish { border: 0; padding: 0; background: none; color: var(--blue-lo); font: inherit; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; cursor: pointer; }
+html.night .linkish { color: var(--blue-hi); }
+
+/* ---------- the counter's 水母用品: how many to take ---------- */
+.cafe-item.item { grid-template-rows: auto auto auto; }
+.cafe-item.item .ci-art { grid-row: span 3; background: #e3f1f8; }
+.cafe-item.item .ci-art canvas { width: 24px; }
+.cafe-item.item .ci-qty { grid-column: 2; display: flex; align-items: center; gap: 4px; }
+.cafe-item.item .ci-qty .tog { min-width: 24px; padding: 0 4px; }
+.cafe-item.item .ci-qty output { min-width: 20px; text-align: center; color: var(--ink); }
+.cafe-item.item .ci-buy { grid-row: 3; }
+
+/* ---------- the bag ---------- */
+#editor[data-for="bag"] { width: 340px; }
+.bag-sec { margin-top: 8px; }
+.bag-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--ink); line-height: 16px; }
+.bag-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.bag-slot { position: relative; display: grid; grid-template-rows: 40px auto; justify-items: center; gap: 2px; padding: 6px 4px 4px; background: var(--paper-2); box-shadow: inset 0 0 0 2px var(--paper-3); line-height: 14px; text-align: center; }
+.bag-slot .bs-art { display: grid; place-items: end center; width: 40px; height: 40px; background: #fff3d6; box-shadow: inset 0 0 0 2px var(--ink); padding-bottom: 3px; --px-ink: #2b2530; }
+.bag-slot .bs-art canvas { display: block; image-rendering: pixelated; max-height: 34px; }
+.bag-slot .bs-name { color: var(--ink); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.bag-slot .bs-n { position: absolute; right: 6px; top: 32px; padding: 0 2px; font-size: 12px; line-height: 12px; background: var(--ink); color: #fff8e8; }
+.bag-slot .bs-tag { position: absolute; left: 4px; top: 4px; padding: 0 2px; font-size: 10px; line-height: 12px; background: var(--sun-lo); color: #fff; }
+.bag-empty { padding: 6px 8px; background: var(--paper-2); box-shadow: inset 0 0 0 2px var(--paper-3); line-height: 16px; }
+#editor[data-for="bag"] .row { margin-top: 10px; }
+
+/* ---------- owner: floor decoration (window style per floor) ---------- */
+.own-win:not([hidden]) { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.own-win-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+.own-win-row { display: flex; align-items: center; gap: 4px; }
+.own-win-row b { font-weight: normal; width: 30px; color: var(--ink); }

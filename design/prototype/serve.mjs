@@ -1,6 +1,7 @@
 // Local preview of the real front end on mock data; nothing touches a real shop.
 //   node design/prototype/serve.mjs     (Node 22.18+ / 24, which can import the .ts sources)
-//   then open http://localhost:8790/prototype/   (?owner=1 to be the shop owner)   and  /prototype/kit.html
+//   then open http://localhost:8790/prototype/   (?owner=1 to be the shop owner, ?hour=11 to see the shop at 11:00 today)
+//   and /prototype/kit.html
 // /prototype/ is public/index.html with mock-server.js in front of app.js: the page, app.js and feed.js are the
 // production files, so a change made there shows up here too. See docs/architecture.md.
 import http from "node:http";
@@ -9,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TEMPLATES, templateArt } from "../../src/templates.ts";
 import { CHARM_PAL, CHARM_RING, DRINKS, DRINK_CATS, SEED_PRICE, SHOW_MAX } from "../../src/perks.ts";
+import { ITEMS } from "../../src/items.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, "../../public");
@@ -16,7 +18,7 @@ const DESIGN = path.resolve(here, "..");
 const PORT = Number(process.env.PORT || 8790);
 
 // the counter menu, as /api/drinks serves it (src/index.ts)
-const DRINKS_MENU = { cats: DRINK_CATS, pal: CHARM_PAL, ring: CHARM_RING, drinks: DRINKS, seedPrice: SEED_PRICE, showMax: SHOW_MAX };
+const DRINKS_MENU = { cats: DRINK_CATS, pal: CHARM_PAL, ring: CHARM_RING, drinks: DRINKS, seedPrice: SEED_PRICE, showMax: SHOW_MAX, items: ITEMS };
 
 function mockState() {
   const FLOOR_Y = 172, STORY_H = 70, now = Date.now();
@@ -43,7 +45,7 @@ function mockState() {
     adopter, handle: "", keeper, adoptedAt: now - daysAgo * 86_400_000, status: "calm", mood, fullness });
   const jellies = [J(1, "小粉", "jelly-pink", "花铺", "", 30, 80, 80), J(2, "月月", "jelly-moon", "小葵", "a0001", 6, 90, 70), J(3, "灯灯", "jelly-lantern", "阿蓝", "d0004", 2, 60, 85)];
   return { plants, jellies, tanks: { [tank.id]: 4 }, ledger: [], stats: { seeds: 128, claimed: 31, online: 4 },
-    config: { flower: { on: true, draw: true, only: null }, jelly: { on: true, draw: true, only: null }, furniture: { on: true, draw: true, only: null }, house: { floors: 7, stories: 8, width: 320, greenhouse: 8 } },
+    config: { flower: { on: true, draw: true, only: null }, jelly: { on: true, draw: true, only: null }, furniture: { on: true, draw: true, only: null }, house: { floors: 7, stories: 8, width: 320, greenhouse: 8, windows: { 3: "full" } } },
     serverTime: now };
 }
 
@@ -52,10 +54,21 @@ window.__MOCK_DRINKS__ = ${JSON.stringify(DRINKS_MENU)};
 window.__MOCK_JELLY_PRESETS__ = ${JSON.stringify(TEMPLATES.filter((t) => t.kind === "jelly").map((t) => ({ key: t.key, name: t.name, art: t.art })))};
 ` + fs.readFileSync(path.join(here, "mock-server.js"), "utf8");
 
+// ?hour=11 (0-23): the page's clock reads that hour of today, to look at the windows by day, at dusk or at night
+const HOUR_JS = `(() => {
+  const h = new URLSearchParams(location.search).get("hour");
+  if (h === null || !/^\\d{1,2}$/.test(h)) return;
+  const Real = Date, t = new Real();
+  t.setHours(Number(h), 0, 0, 0);
+  const off = t - Real.now();
+  class D extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off); } static now() { return Real.now() + off; } }
+  window.Date = D;
+})();`;
+
 // the production page, with the mock data layer loaded before app.js
 const PAGE = () => fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8")
   .replace("<title>花铺</title>", "<title>花铺 · 原型（模拟数据）</title>")
-  .replace('<script src="/app.js"></script>', '<script src="/prototype/mock.js"></script>\n  <script src="/app.js"></script>');
+  .replace('<script src="/app.js"></script>', `<script>${HOUR_JS}</script>\n  <script src="/prototype/mock.js"></script>\n  <script src="/app.js"></script>`);
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png" };
 http.createServer((req, res) => {

@@ -18,6 +18,9 @@
 
   // ---------- perks: what I bought at the counter ----------
   let perks = load("fs_proto_perks", { purchases: 0, seeds: [], charms: {}, shown: [], granted: false });
+  perks.items = perks.items || {}; // the bag's consumables (src/items.ts)
+  const ITEMS = MENU.items || [];
+  const seenReqs = new Set(); // like the requests table: a repeated request id counts once
   const perksView = () => ({ ...perks, greenhouse: perks.purchases > 0 || perks.granted || isOwner });
 
   // ---------- the feed ----------
@@ -149,7 +152,18 @@
         const [what, key] = String(m.item || "").split(":");
         const wasOpen = perksView().greenhouse;
         let bought;
-        if (what === "drink" && isDrink(key)) {
+        if (what === "item") {
+          const it = ITEMS.find((x) => x.key === key);
+          if (!it) return this.emit({ type: "error", code: "item" });
+          const qty = Number(m.qty);
+          if (!Number.isInteger(qty) || qty < 1 || qty > it.buyMax) return this.emit({ type: "error", code: "qty" });
+          if (typeof m.req !== "string" || !m.req) return this.emit({ type: "error", code: "req" });
+          if (seenReqs.has(m.req)) return this.emit({ type: "perks", perks: perksView() });
+          if ((perks.items[key] || 0) + qty > it.stackMax) return this.emit({ type: "error", code: "stack" });
+          seenReqs.add(m.req);
+          perks.items[key] = (perks.items[key] || 0) + qty;
+          bought = { kind: "item", key, qty };
+        } else if (what === "drink" && isDrink(key)) {
           const first = !perks.charms[key];
           perks.charms[key] = (perks.charms[key] || 0) + 1;
           if (first && perks.shown.length < SHOW_MAX) perks.shown.push(key);
@@ -180,7 +194,11 @@
           if (k === a) p.y -= d; else if (k === b) p.y += d;
         }
         const stories = floors + (on ? 1 : 0);
-        STATE.config = { ...STATE.config, ...m.config, house: { floors, stories, width, greenhouse: on ? stories : 0 } };
+        // window style per floor; the two swapped floors keep their own
+        const windows = {};
+        for (const [k, v] of Object.entries(h.windows || {})) if (v === "full" && Number(k) >= 1 && Number(k) <= 12) windows[Number(k)] = "full";
+        if (a !== b) { const wa = windows[a + 1], wb = windows[b + 1]; delete windows[a + 1]; delete windows[b + 1]; if (wb) windows[a + 1] = wb; if (wa) windows[b + 1] = wa; }
+        STATE.config = { ...STATE.config, ...m.config, house: { floors, stories, width, greenhouse: on ? stories : 0, windows } };
         this.emit({ type: "state", state: STATE });
       } else if (m.type === "jelly") {
         // jellyfish in tanks, with the rules of src/jellies.ts; kept in fs_proto_jellies
@@ -197,6 +215,22 @@
             species: tpl ? tpl.key : "custom", art: String(m.art), adopter: this.name, handle: "", keeper: ME.slice(-6),
             adoptedAt: Date.now(), status: "calm", mood: 80, fullness: 80 });
           STATE.ledger = [{ kind: "adopt", actor: this.name, target: name, at: Date.now() }, ...STATE.ledger];
+        } else if (m.op === "feed") {
+          // anyone feeds any jellyfish with their own food (in the prototype mood and fullness don't drop over time)
+          const j = STATE.jellies.find((x) => x.id === Number(m.id));
+          if (!j) return fail("gone");
+          if (typeof m.req !== "string" || !m.req) return fail("req");
+          if (seenReqs.has(m.req)) return this.emit({ type: "perks", perks: perksView() });
+          if (j.fullness >= 90) return fail("not-hungry");
+          if (!(perks.items["jelly-food"] > 0)) return fail("no-food");
+          seenReqs.add(m.req);
+          perks.items["jelly-food"] -= 1;
+          save("fs_proto_perks", perks);
+          j.fullness = Math.min(100, j.fullness + 35);
+          j.mood = Math.min(100, j.mood + 10);
+          j.fedBy = this.name;
+          j.fedAt = Date.now();
+          this.emit({ type: "perks", perks: perksView() });
         } else {
           const j = STATE.jellies.find((x) => x.id === Number(m.id));
           if (!j) return fail("gone");
@@ -211,10 +245,14 @@
             if (t.id === j.tank) return fail("same-tank");
             if (!room(t)) return fail("tank-full");
             j.tank = t.id;
+          } else if (m.op === "release") {
+            if (typeof m.req !== "string" || !m.req) return fail("req");
+            STATE.jellies = STATE.jellies.filter((x) => x !== j);
+            STATE.ledger = [{ kind: "release", actor: this.name, target: j.name, at: Date.now() }, ...STATE.ledger];
           } else return fail("op");
         }
         save("fs_proto_jellies", STATE.jellies);
-        this.emit({ type: "state", state: STATE, event: { kind: "jelly", op: m.op } });
+        this.emit({ type: "state", state: STATE, event: { kind: "jelly", op: m.op, id: Number(m.id) || 0, actor: this.me && this.me.sid } });
       } else if (m.type === "profile") {
         this.name = typeof m.name === "string" && m.name ? m.name : this.name;
       }
