@@ -3,6 +3,7 @@ import {
   JellyError, handleJelly, initJellies, isTank, migrateLegacyJellies, migratedPlantIds, readJellies, seedShopJelly, tankBusy,
   tankCapacities, type Sql,
 } from "./jellies";
+import { ITEMS, ItemError, addItem, claimRequest, initItems, inventoryOf, itemOf, mergeInventory, validReq } from "./items";
 import { DurableObject } from "cloudflare:workers";
 import { ART_LEN, FIXTURES, KINDS, TEMPLATES, isFixture, isSeason, seasonAt, templateArt, type Kind } from "./templates";
 import {
@@ -53,7 +54,7 @@ interface Plant {
 }
 
 interface LedgerEntry {
-  kind: "plant" | "water" | "claim" | "adopt";
+  kind: "plant" | "water" | "claim" | "adopt" | "release";
   actor: string;
   target: string;
   at: number;
@@ -98,7 +99,14 @@ interface House {
   stories: number; // every floor of the house, the greenhouse included
   width: number;
   greenhouse: number; // the greenhouse floor (1 = 1F): always the top floor, stories; 0 = no greenhouse
+  // each floor's window style, by floor number (1 = 1F); floors not listed keep the classic window
+  windows: Record<string, WindowStyle>;
 }
+// "full": floor-length. A window keeps the same stored box whatever its floor's style, so a style
+// changes how windows are drawn and nothing else: no item moves, disappears or ends up overlapping.
+const WINDOW_STYLES = ["classic", "full"] as const;
+type WindowStyle = (typeof WINDOW_STYLES)[number];
+const winStyle = (house: House, k: number): WindowStyle => house.windows[k + 1] ?? "classic";
 const HOUSE = { floors: 7, width: 320, maxStories: 12, minWidth: 200, maxWidth: 480 };
 // the story (0 = 1F) the greenhouse uses: right above the ordinary floors, even while it is switched off
 const greenhouseStory = (h: House) => h.floors;
@@ -155,6 +163,21 @@ function spotAllowed(p: Spot, others: Spot[], house: House): boolean {
 
   // staircase column between floors (lamps may hang above it)
   if (mount !== "ceiling" && b.r > 115 && b.l < 131) return false;
+
+  // the lower half of a floor-length window is glass down to the floor: things stand in front of it on the
+  // floor (or on its rail, the old sill), but nothing new is hung there. Things already there stay.
+  const hangs = (q: Spot) => {
+    const qk = Math.floor((FLOOR_Y - q.y) / STORY_H);
+    return FLOOR_Y - qk * STORY_H - q.y > 0 && sizeOf(q).mount !== "ceiling";
+  };
+  const onGlass = (q: Spot, win: Spot) => {
+    if (win.deco !== "window" || q.id === win.id || onSill(q, win)) return false;
+    const wk = Math.floor((FLOOR_Y - win.y) / STORY_H);
+    if (winStyle(house, wk) !== "full" || Math.floor((FLOOR_Y - q.y) / STORY_H) !== wk || !hangs(q)) return false;
+    const a = boxOf(q), w = boxOf(win);
+    return a.l < w.r && w.l < a.r && a.b > w.b;
+  };
+  if (others.some((o) => onGlass(p, o) || onGlass(o, p))) return false;
 
   return !others.some((o) => {
     if (o.id === p.id || onSill(p, o) || onSill(o, p)) return false;
@@ -234,7 +257,14 @@ function cleanHouse(input: unknown): House {
     floors = HOUSE.floors;
   }
   const stories = floors + (on ? 1 : 0);
-  return { floors, stories, width, greenhouse: on ? stories : 0 };
+  const windows: Record<string, WindowStyle> = {};
+  if (h.windows && typeof h.windows === "object") {
+    for (const [k, v] of Object.entries(h.windows as Record<string, unknown>)) {
+      const n = Number(k);
+      if (Number.isInteger(n) && n >= 1 && n <= HOUSE.maxStories && v === "full") windows[n] = v;
+    }
+  }
+  return { floors, stories, width, greenhouse: on ? stories : 0, windows };
 }
 
 // out-of-season flowers only grow in the greenhouse
@@ -286,6 +316,7 @@ export class FlowerShopDO extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       this.initSchema();
       initFeed(this.ctx.storage.sql);
+      initItems(this.jsql);
       // jellyfish live in tanks now: the old floating ones move in (or wait for a tank), once and losslessly
       initJellies(this.jsql);
       this.ctx.storage.transactionSync(() => {
@@ -359,6 +390,12 @@ export class FlowerShopDO extends DurableObject<Env> {
     }
     try {
       this.ctx.storage.sql.exec("ALTER TABLE plants ADD COLUMN kind TEXT NOT NULL DEFAULT 'flower'");
+    } catch {
+      // column already there
+    }
+    // a purchase of several (水母营养液 x 5) is one receipt
+    try {
+      this.ctx.storage.sql.exec("ALTER TABLE purchases ADD COLUMN qty INTEGER NOT NULL DEFAULT 1");
     } catch {
       // column already there
     }
@@ -470,12 +507,14 @@ export class FlowerShopDO extends DurableObject<Env> {
     }));
     this.sql("DELETE FROM perks WHERE owner = ?", from);
     this.sql("UPDATE purchases SET owner = ? WHERE owner = ?", to, from);
+    mergeInventory(this.jsql, from, to);
   }
 
   // what the page needs to know about its own perks
   private perksView(peer: Peer) {
     const p = this.readPerks(peer.owner);
-    return { ...p, greenhouse: greenhouseOpen(p, !!peer.isOwner) };
+    // `items`: the consumables in their bag (src/items.ts); charms and seeds are the perks themselves
+    return { ...p, greenhouse: greenhouseOpen(p, !!peer.isOwner), items: inventoryOf(this.jsql, peer.owner) };
   }
 
   // tell every socket of this owner (other tabs, other devices) what they have now, and everyone their charms
@@ -511,6 +550,29 @@ export class FlowerShopDO extends DurableObject<Env> {
     const wasOpen = greenhouseOpen(perks, !!peer.isOwner);
     let price = 0;
     let bought: Record<string, unknown>;
+    if (what === "item") {
+      // counter goods that go into the bag, several at a time; `req` makes a repeated request count once
+      const it = itemOf(key);
+      if (!it) return this.fail(ws, "item");
+      const qty = Number(data.qty);
+      if (!Number.isInteger(qty) || qty < 1 || qty > it.buyMax) return this.fail(ws, "qty");
+      if (!validReq(data.req)) return this.fail(ws, "req");
+      try {
+        const done = this.ctx.storage.transactionSync(() => {
+          if (!claimRequest(this.jsql, peer.owner, data.req as string, now)) return false;
+          addItem(this.jsql, peer.owner, it.key, qty);
+          perks.purchases += 1;
+          this.writePerks(peer.owner, perks);
+          this.sql("INSERT INTO purchases (owner, item, price, paid, at, qty) VALUES (?, ?, ?, 0, ?, ?)", peer.owner, item, it.price * qty, now, qty);
+          return true;
+        });
+        if (!done) return this.sendPerks(peer.owner, {}, ws); // already bought: just say what they have
+      } catch (error) {
+        if (error instanceof ItemError) return this.fail(ws, error.message);
+        throw error;
+      }
+      return this.sendPerks(peer.owner, { bought: { kind: "item", key: it.key, qty }, greenhouseNow: !wasOpen && greenhouseOpen(perks, !!peer.isOwner) }, ws);
+    }
     if (what === "drink" && isDrink(key)) {
       price = DRINKS.find((d) => d.key === key)!.price;
       const first = !perks.charms[key];
@@ -1077,6 +1139,14 @@ export class FlowerShopDO extends DurableObject<Env> {
           // more or fewer ordinary floors: the greenhouse floor swaps places with the floor at its new height,
           // so its flowers move up or down with it and nothing is lost or lands on top of something else
           this.swapStories(greenhouseStory(before), greenhouseStory(config.house));
+          // and each of the two floors keeps its own window style
+          const a = greenhouseStory(before) + 1, b = greenhouseStory(config.house) + 1;
+          if (a !== b) {
+            const w = config.house.windows, wa = w[a], wb = w[b];
+            delete w[a]; delete w[b];
+            if (wb) w[a] = wb;
+            if (wa) w[b] = wa;
+          }
           this.sql("INSERT OR REPLACE INTO settings (key, val) VALUES ('config', ?)", JSON.stringify(config));
         });
         this.broadcast({ type: "state", state: this.readState() });
@@ -1109,9 +1179,19 @@ export class FlowerShopDO extends DurableObject<Env> {
         }
         try {
           const tanks = this.readPlants().filter((p) => isTank(p.deco));
-          const r = this.ctx.storage.transactionSync(() => handleJelly(this.jsql, peer, data, tanks, art));
+          const r: { op: string; id: number; name: string; repeat?: boolean } =
+            this.ctx.storage.transactionSync(() => handleJelly(this.jsql, peer, data, tanks, art));
+          if (r.repeat) {
+            // a request that already happened: tell the sender how things are, change nothing
+            ws.send(JSON.stringify({ type: "state", state: this.readState(), event: { kind: "jelly", op: r.op, id: r.id, actor: peer.sid, repeat: true } }));
+            if (r.op === "feed") this.sendPerks(peer.owner, {}, ws);
+            return;
+          }
           if (r.op === "adopt") this.addLedger("adopt", peer.name, r.name);
+          if (r.op === "release") this.addLedger("release", peer.name, r.name);
           this.broadcast({ type: "state", state: this.readState(), event: { kind: "jelly", op: r.op, id: r.id, actor: peer.sid } });
+          // the food came out of the feeder's bag: every tab of theirs sees the new count
+          if (r.op === "feed") this.sendPerks(peer.owner);
         } catch (error) {
           if (error instanceof JellyError) return this.fail(ws, error.message);
           throw error;
@@ -1311,7 +1391,7 @@ export default {
     }
     if (url.pathname === "/api/drinks") {
       return Response.json(
-        { cats: DRINK_CATS, pal: CHARM_PAL, ring: CHARM_RING, drinks: DRINKS, seedPrice: SEED_PRICE, showMax: SHOW_MAX },
+        { cats: DRINK_CATS, pal: CHARM_PAL, ring: CHARM_RING, drinks: DRINKS, seedPrice: SEED_PRICE, showMax: SHOW_MAX, items: ITEMS },
         { headers: { "Cache-Control": "public, max-age=300" } }
       );
     }

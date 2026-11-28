@@ -1140,6 +1140,8 @@
         feedEl.querySelector(`[data-id="${id}"]`)?.scrollIntoView({block:"center"});
       }).catch(fail);
     },
+    // the bag's 编辑资料 button: the same editor as on my profile, at a section
+    editProfile(section) { openProfileEditor(section); },
     // my perks changed (bought a drink, hung or took down a charm): redraw my charms where they show
     perks() {
       renderFloors(); // the greenhouse key goes once it opens for me
