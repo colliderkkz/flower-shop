@@ -1926,7 +1926,7 @@
     if (m.itemKind === "flower" && m.season && m.season !== nowSeason()) sayMine(greenhouseHint());
     mode = m;
     mode.ghost = null;
-    $("#b-plant").classList.add("on");
+    $(GROUPS[groupOf(m.itemKind || "flower")].btn).classList.add("on");
     cv.style.touchAction = "none"; // fingers drag the flower instead of scrolling the page
   }
 
@@ -1935,6 +1935,7 @@
     if (mode && mode.carry) { const a = myAvatar(); if (a) a.carry = null; }
     mode = null;
     $("#b-plant").classList.remove("on");
+    $("#b-decor").classList.remove("on");
     cv.style.touchAction = "";
   }
 
@@ -2239,16 +2240,29 @@
     return KINDS.filter((k) => ruleOf(k).on && (ruleOf(k).draw || presetsOf(k).length));
   }
 
-  // ---------- add-something editor ----------
-  const ed = { kind: store.get("fs_kind", "flower"), art: null, color: 3, pot: 0, drawing: false, erase: false, preset: null, deco: null, season: null };
+  // ---------- add-something editors: 种花 (flowers, jellyfish) and 装饰 (furniture) ----------
+  // Two windows with their own button, title and wording; the board, palette, presets and placing are shared.
+  const GROUPS = {
+    plant: { kinds: ["flower", "jelly"], btn: "#b-plant", icon: "plant", tone: "t-sage", title: "种点什么", sub: "PLANT", place: "放进花铺", note: "字条" },
+    decor: { kinds: ["furniture"], btn: "#b-decor", icon: "decor", tone: "t-sun", title: "摆点装饰", sub: "DECOR", place: "摆进花铺", note: "给它起个名字" },
+  };
+  const groupOf = (kind) => (GROUPS.decor.kinds.includes(kind) ? "decor" : "plant");
+  const addableIn = (group) => addableKinds().filter((k) => GROUPS[group].kinds.includes(k));
+  const lastPlantKind = store.get("fs_kind", "flower");
+  const ed = { group: "plant", kind: GROUPS.plant.kinds.includes(lastPlantKind) ? lastPlantKind : "flower", art: null, color: 3, pot: 0, drawing: false, erase: false, preset: null, deco: null, season: null };
 
-  function openEditor() {
+  function openEditor(group = ed.group) {
     closePop();
     closeEmotes();
     if (mode) stopPlacing();
-    const kinds = addableKinds();
+    const kinds = addableIn(group);
     if (!kinds.length) return;
-    if (!kinds.includes(ed.kind)) ed.kind = kinds[0];
+    const G = GROUPS[group];
+    if (group !== ed.group || !kinds.includes(ed.kind)) {
+      const remembered = group === "plant" ? store.get("fs_kind", "flower") : "furniture";
+      ed.kind = kinds.includes(remembered) ? remembered : kinds[0];
+    }
+    ed.group = group;
     const kind = ed.kind;
     const draw = ruleOf(kind).draw;
     const presets = presetsOf(kind);
@@ -2270,7 +2284,7 @@
     ed.preset = ed.deco || (artPresets.find((t) => t.art === start) || {}).key || null;
     const rows = kind === "flower" ? ART_H + 7 : ART_H;
     editor.innerHTML = `
-      <div class="pw-title t-sage"><span class="pw-badge">${PX.icon("plant", 18)}</span><span class="pw-name">种点什么</span><span class="pw-sub">PLANT</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="ed-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
+      <div class="pw-title ${G.tone}"><span class="pw-badge">${PX.icon(G.icon, 18)}</span><span class="pw-name">${G.title}</span><span class="pw-sub">${G.sub}</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="ed-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
       ${kinds.length > 1 ? `<div class="ed-kinds">${kinds.map((k) =>
         `<button class="tog ${k === kind ? "on" : ""}" data-k="${k}">${KIND_NAMES[k]}</button>`).join("")}</div>` : ""}
       <div class="ed-tpl" id="ed-tpl"></div>
@@ -2283,18 +2297,18 @@
               `<button type="button" class="tog" data-tag="${se}" aria-pressed="false">${SEASON_NAMES[se]}</button>`).join("")}</fieldset>` : ""}
           <div class="ed-fields">
             <input class="inp" id="ed-name" maxlength="12" placeholder="署名" value="${esc(myName)}" />
-            <input class="inp" id="ed-note" maxlength="24" placeholder="字条" />
+            <input class="inp" id="ed-note" maxlength="24" placeholder="${G.note}" />
           </div>
         </div>
       </div>
       <div class="row">
         <button class="cta light" id="ed-cancel" aria-label="关闭">×</button>
-        <button class="cta grow" id="ed-place">放进花铺</button>
+        <button class="cta grow" id="ed-place">${G.place}</button>
       </div>`;
 
     editor.querySelector("#ed-x").onclick = closeEditor;
     editor.querySelectorAll("[data-k]").forEach((b) => {
-      b.onclick = () => { ed.kind = b.dataset.k; store.set("fs_kind", ed.kind); openEditor(); };
+      b.onclick = () => { ed.kind = b.dataset.k; if (group === "plant") store.set("fs_kind", ed.kind); openEditor(group); };
     });
 
     const tpl = editor.querySelector("#ed-tpl");
@@ -3246,8 +3260,9 @@
     shop = { ...s, plants: s.plants.filter(inHouse) };
     window.FlowerFeed?.state();
     if (JSON.stringify(shop.config || null) !== cfgBefore) {
-      $("#b-plant").hidden = !addableKinds().length;
-      if (editor.dataset.for === "add") { if (addableKinds().length) openEditor(); else closeEditor(); }
+      $("#b-plant").hidden = !addableIn("plant").length;
+      $("#b-decor").hidden = !addableIn("decor").length;
+      if (editor.dataset.for === "add") { if (addableIn(ed.group).length) openEditor(); else closeEditor(); }
     }
     if (mode && mode.kind === "move" && !shop.plants.some((p) => p.id === mode.id)) stopPlacing();
     if (popFor && popFor.kind === "plant") {
@@ -3583,7 +3598,7 @@
     const now = performance.now();
     switch (hit.id) {
       case "seedbox":
-        openEditor();
+        openEditor("plant");
         break;
       case "cafe":
         openCafe();
@@ -3651,7 +3666,11 @@
 
   $("#b-plant").onclick = () => {
     if (mode) stopPlacing();
-    else openEditor();
+    else openEditor("plant");
+  };
+  $("#b-decor").onclick = () => {
+    if (mode) stopPlacing();
+    else openEditor("decor");
   };
   $("#b-owner").onclick = () => {
     if (arranging) { setArranging(false); closePop(); }
