@@ -119,7 +119,7 @@ With Node 22.18+ (or Node 24+), run `npm test` for calendar, window drawing, pic
 
 ## Branches
 
-`main` is what can be deployed; deploys are only ever run by hand. Day-to-day work happens on `dev`, and `dev` goes to `main` through a pull request after each round of acceptance testing. Use a short-lived feature branch only for large or risky work, and delete it once merged. Merged branches are kept as `archive/*` tags.
+`main` is what can be deployed; deploys are only ever run by hand. Day-to-day work happens on `dev`, and `dev` goes to `main` through a pull request after each round of acceptance testing. Use a short-lived feature branch only for large or risky work, and delete it once merged. Merged branches are kept as `archive/*` tags. What each merged round changed, and how it was checked, is in `docs/changelog.md`.
 
 ## Deploy
 
