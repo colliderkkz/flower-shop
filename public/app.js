@@ -37,9 +37,9 @@
     vine: { w: 10, h: 19, mount: "ceiling" },
   };
   const isFixture = (key) => typeof key === "string" && Object.hasOwn(FIXTURES, key);
-  // each floor's window style, by floor number (1 = 1F): "classic" (default) or "full": a glass curtain wall.
-  // On a glass floor the back wall is glass from ceiling to floor; its windows (still stored, see cleanHouse in
-  // src/index.ts) are not drawn, so switching moves nothing. While the owner panel is open, its choices preview.
+  // each floor's window style, by floor number (1 = 1F): "classic" (default) or "full": every window on that
+  // floor is a floor-length one, where it is installed (glassOf). Switching moves nothing. While the owner
+  // panel is open, its choices preview.
   let ownerWins = null;
   const winStyleAt = (k) => {
     const preview = ownerWins && editor.dataset.for === "owner" && editor.classList.contains("open");
@@ -59,6 +59,18 @@
     const s = sizeOf(p);
     const l = p.x - (s.w >> 1);
     return { l, r: l + s.w, t: p.y - s.h, b: p.y + s.below };
+  }
+  // something fixed to the wall (a window too). Pots and tanks off the floor may go in front of a floor-length
+  // window: they hang there in a basket from its head (shelfUnder)
+  const hangs = (q) => sizeOf(q).mount === "wall";
+  // q hangs in front of window win's floor-length glass (the window's own width, from its head to the floor).
+  // Keep in step with onGlass() in src/index.ts.
+  function onGlass(q, win) {
+    if (win.deco !== "window" || q.id === win.id || !hangs(q)) return false;
+    const k = Math.floor((FLOOR_Y - win.y) / STORY_H);
+    if (Math.floor((FLOOR_Y - q.y) / STORY_H) !== k) return false;
+    const a = boxOf(q), w = boxOf(win);
+    return a.l < w.r && w.l < a.r && a.b > w.t;
   }
   // a pot or a tank standing on a window's sill
   function onSill(p, win) {
@@ -90,10 +102,11 @@
     if (!fits) return false;
     if (mount !== "ceiling" && b.r > 115 && b.l < 131) return false;
     if (p.kind === "flower" && !seasonOk(p.season, p.y)) return false;
-    // nothing new hangs in front of a floor-length window's glass (wall things, and pots or tanks off the floor);
-    // things already there stay where they are and hang from the window's head on cords (overGlass)
-    const hung = (mount === "wall" && p.deco !== "window") || ((mount === "flower" || mount === "sill") && d !== 0);
-    if (hung && glassFloor(k) && b.r > GLASS_X0 - 6 && b.l < glassX1() + 6) return false;
+    // on a floor-length-window floor each window is glass from its head down to the floor: nothing new is fixed
+    // to the wall in front of it, and a window isn't put where something already is. Things already there stay
+    // and hang from the window's head on cords (overGlass); pots and tanks hang there in baskets; things on the
+    // floor stand in front of it.
+    if (glassFloor(k) && others.some((o) => onGlass(p, o) || onGlass(o, p))) return false;
     return !others.some((o) => {
       if (o.id === p.id || onSill(p, o) || onSill(o, p)) return false;
       const c = boxOf(o);
@@ -927,7 +940,8 @@
     const rnd = seeded(k * 97 + 7);
     // things fixed to the wall (a board, a print, ivy on its trellis) are left out where a floor-length window
     // takes the wall; things hung from the ceiling (baskets, lanterns, bunting, vines) stay, in front of the glass
-    const onPane = (x0, x1, y1) => glassFloor(k) && x1 > GLASS_X0 - 8 && x0 < glassX1() + 8 && y1 > glassTop(k) - 9;
+    const panes = glassRects().filter((g) => g[4] === k);
+    const onPane = (x0, x1, y1) => panes.some(([gx, gy, gw]) => x1 > gx - 8 && x0 < gx + gw + 8 && y1 > gy - 9);
     R(c, l, top, r - l, fy - top, T.wall);
     switch (T.key) {
       case "shop": {
@@ -1190,28 +1204,22 @@
   }
 
   // ---------- floor-length windows ----------
-  // A floor set to "full" gets one big window, about 70% of the back wall, from under the plaque down to the
-  // floor, in one clear pane. Its glass is a hole in the cached background the sky is laid into (drawWorld), cut
-  // only where the wall itself was (its paint and pattern): what hangs from the ceiling stays in front of it,
-  // and paintRoom() leaves out what would have been fixed to that wall. The frame is a wooden casing on the
-  // wall: a capped head, two jambs on plinth blocks, a threshold on the floor, with a dark reveal inside
-  // (the casing's depth) and the light from the upper left like everything else in the shop.
-  // The floor's stored classic windows are not drawn meanwhile (switching back brings them back).
-  // the glass spans the same share of the wall in every house width (42 .. 238 in the standard 320);
-  // keep in step with glassSpan() in src/index.ts
-  const GLASS_X0 = 42;
-  const glassX1 = () => Math.round(GLASS_X0 + ((W - 84) * 196) / 236);
-  const glassTop = (k) => roomOf(k).top + 22 + (k >= topStory ? 4 : 0); // under the plaque and the head
-  // [x, y, w, h, k]: the glass on floor k
-  function glassRects() {
-    const out = [];
-    for (let k = 0; k <= topStory; k++) {
-      if (!glassFloor(k)) continue;
-      const y = glassTop(k), fy = roomOf(k).fy;
-      out.push([GLASS_X0, y, glassX1() - GLASS_X0, fy - 3 - y, k]);
-    }
-    return out;
+  // On a floor set to "full", every window installed there is drawn as a floor-length window, right where it
+  // is: the casing takes the window's own width, its head is the window's top, and the glass runs down to the
+  // floor in one clear pane. Moving the window moves it; switching the floor back changes nothing but the
+  // drawing. The glass is a hole in the cached background the sky is laid into (drawWorld), cut only where the
+  // wall itself was (its paint and pattern): what hangs from the ceiling stays in front of it, and paintRoom()
+  // leaves out what would have been fixed to that wall. The frame is a wooden casing: a capped head, two jambs
+  // on plinth blocks, a threshold on the floor, a dark reveal inside, lit from the upper left like the shop.
+  // [x, y, w, h, k]: the glass of window p, when it is a floor-length one (else null)
+  function glassOf(p) {
+    if (!p || p.deco !== "window" || !onGlassFloor(p)) return null;
+    const k = storyOf(p.y), fy = roomOf(k).fy;
+    const b = boxOf(p);
+    const x = b.l + 6, y = b.t + 9;
+    return [x, y, b.r - 7 - x, fy - 3 - y, k];
   }
+  const glassRects = () => shop.plants.map(glassOf).filter(Boolean);
   // make the pixels of one colour set inside a rect see-through (alpha 0..255), in the cached background
   function seeThrough(c, x, y, w, h, tones, alpha) {
     const keys = new Set(tones.map((t) => hexRgb(t).join(",")));
@@ -1222,10 +1230,11 @@
   }
   // the shop's woods, darkest to lightest (the stairs and beams use the middle three)
   const WOOD = ["#5e3b20", "#8a5a32", "#b07a4a", "#c98d5c", "#e2b07e"];
-  function paintGlass(c, [x, y, w, h, k]) {
+  function paintGlass(c, [x, y, w, h, k], ghost = false) {
     const T = themeAt(k);
     const fy = roomOf(k).fy;
-    seeThrough(c, x, y, w, h, [T.wall, T.pat, T.base, "#efe3cf", "#d9c6a8", "#e3d4bc"], 0);
+    if (ghost) R(c, x, y, w, h, "rgba(200,215,240,0.8)"); // the one being placed: pale glass
+    else seeThrough(c, x, y, w, h, [T.wall, T.pat, T.base, "#efe3cf", "#d9c6a8", "#e3d4bc"], 0);
     const X0 = x - 6, X1 = x + w + 5; // the casing's outer columns
     // a soft shadow the casing throws on the wall, right and below its head
     R(c, X1 + 1, y - 6, 1, fy - y + 6, "rgba(70,45,25,0.12)");
@@ -1267,7 +1276,7 @@
   let decorCache = null;
   let decorKey = "";
   function decorLayer() {
-    const key = [W, H, yOff, topStory, greenhouseFloor(), glassRects().map((r) => r[4]).join(",")].join("|");
+    const key = [W, H, yOff, topStory, greenhouseFloor(), glassRects().map((r) => r.join(",")).join(";")].join("|");
     if (decorCache && key === decorKey) return decorCache;
     decorKey = key;
     decorCache = decorCache || document.createElement("canvas");
@@ -1491,8 +1500,12 @@
       R(c, 70, 118, 1, 1, "#c08552");
     } },
     window: { x0: 74, y0: 66, draw(c, now, p) {
-      // a glass floor needs no window: the whole wall is one (the stored window just isn't drawn there)
-      if (c === g && onGlassFloor(p)) return;
+      // on a floor-length-window floor the window is part of the room's cached background (paintGlass);
+      // only the one being placed or moved is drawn here
+      if (c === g && onGlassFloor(p)) {
+        if (!p.id) { c.save(); c.translate(74 - p.x, 66 - p.y); paintGlass(c, glassOf(p), true); c.restore(); } // in scene coordinates
+        return;
+      }
       drawSkyWindow(c, 43, 37, now, 29, p);
       // each floor dresses its window its own way (inside the window's own box)
       if (c === g) dressWindow(c, themeAt(storyOf(p.y)).key, now);
@@ -1952,14 +1965,15 @@
     return d !== 0 && !shop.plants.some((o) => onSill(p, o) && !onGlassFloor(o));
   }
 
-  // Something that would hang on the wall but is in front of a floor-length window's glass hangs from the
-  // window's head instead, on two cords: nothing moves, nothing floats. Returns the floor's glass top, or 0.
+  // Something that would hang on the wall but is in front of a floor-length window's glass hangs from that
+  // window's head instead, on two cords: nothing moves, nothing floats. Returns the glass top, or 0.
   function overGlass(p) {
-    if (!onGlassFloor(p)) return 0;
+    if (!onGlassFloor(p) || p.deco === "window") return 0;
     const { mount } = sizeOf(p);
-    if (!(mount === "wall" && p.deco !== "window") && !hasShelf(p)) return 0;
-    const b = boxOf(p);
-    return b.r > GLASS_X0 - 6 && b.l < glassX1() + 6 ? glassTop(storyOf(p.y)) : 0;
+    if (mount !== "wall" && !hasShelf(p)) return 0;
+    const b = boxOf(p), k = storyOf(p.y);
+    const r = glassRects().find(([gx, gy, gw, , gk]) => gk === k && b.r > gx - 6 && b.l < gx + gw + 6 && b.b > gy);
+    return r ? r[1] : 0;
   }
   function cords(x0, x1, top, y) {
     for (const x of [x0, x1]) { R(g, x, top - 1, 1, y - top + 1, "#8a6a4a"); R(g, x, top - 1, 1, 1, "#5e3b20"); }
@@ -1971,15 +1985,27 @@
     cords(b.l + 2, b.r - 3, top, b.t);
   }
 
-  // a little wooden bracket under every pot hung on the wall (in front of glass: a board hung on cords)
+  // a little wooden bracket under every pot hung on the wall; in front of a floor-length window's glass, a
+  // woven basket hung from the window's head on two cords
   function shelfUnder(p) {
     if (!hasShelf(p)) return;
     const { x, y } = p;
     const top = overGlass(p);
-    if (top) cords(x - 6, x + 6, top, y);
+    if (top) {
+      cords(x - 7, x + 7, top, y - 3);
+      // the basket: a rim, three woven rows that narrow, a dark bottom
+      R(g, x - 8, y - 3, 17, 1, INK);
+      R(g, x - 8, y - 2, 17, 1, "#e0b27a");
+      for (let r = 0; r < 3; r++) {
+        const half = 8 - (r >> 1);
+        R(g, x - half, y - 1 + r, 1, 1, INK); R(g, x + half, y - 1 + r, 1, 1, INK);
+        for (let i = -half + 1; i < half; i++) R(g, x + i, y - 1 + r, 1, 1, (i + r) & 1 ? "#a8743f" : "#c99a5e");
+      }
+      R(g, x - 6, y + 2, 13, 1, INK);
+      return;
+    }
     R(g, x - 7, y, 15, 2, "#c08552");
     R(g, x - 7, y + 2, 15, 1, INK);
-    if (top) return;
     // legs at the ends, so the planter's avatar fits between them
     R(g, x - 7, y + 3, 2, 4, "#7f5539");
     R(g, x - 5, y + 3, 1, 2, "#7f5539");
@@ -2005,10 +2031,15 @@
     brackets(frameOf(item), gh.ok ? "#4b8b3b" : RED);
   }
 
+  // what a piece covers on screen: its box, or for a floor-length window its whole height down to the floor
+  function frameBox(p) {
+    const b = boxOf(p), gl = glassOf(p);
+    return gl ? { ...b, b: roomOf(gl[4]).fy - 1 } : b;
+  }
   // the corner marks around a pot, or around a bigger piece's whole box
   function frameOf(p) {
     if (!isFixture(p.deco)) return { l: p.x - 8, r: p.x + 8, t: p.y - 24, b: p.y };
-    const b = boxOf(p);
+    const b = frameBox(p);
     return { l: b.l - 2, r: b.r + 1, t: b.t - 2, b: b.b + 1 };
   }
 
@@ -2137,10 +2168,10 @@
       if (p.deco || p.y - 16 < roofY) continue;
       if (lx >= p.x - 6 && lx <= p.x + 6 && ly >= p.y - 23 && ly <= p.y + 1) return { kind: "plant", p };
     }
-    const fixtures = shop.plants.filter((p) => p.deco && FIXTURE_ART[p.deco] && !(p.deco === "window" && onGlassFloor(p)))
+    const fixtures = shop.plants.filter((p) => p.deco && FIXTURE_ART[p.deco])
       .sort((a, b) => sizeOf(a).w * sizeOf(a).h - sizeOf(b).w * sizeOf(b).h);
     for (const p of fixtures) {
-      const b = boxOf(p);
+      const b = frameBox(p);
       const inside = lx >= b.l && lx < b.r && ly >= b.t && ly <= b.b;
       if (inside && canMove(p)) return { kind: "plant", p };
       if (arranging && me && me.isOwner) {
@@ -3243,7 +3274,7 @@
         list.innerHTML = Array.from({ length: topStory + 1 }, (_, i) => topStory - i).map((k) => {
           const name = k === greenhouseFloor() - 1 ? "温室" : `${k + 1}F`;
           const st = winStyleAt(k);
-          return `<span class="own-win-row"><b>${name}</b><button class="tog ${st === "classic" ? "on" : ""}" data-wk="${k}" data-ws="classic">普通窗</button><button class="tog ${st === "full" ? "on" : ""}" data-wk="${k}" data-ws="full">玻璃幕墙</button></span>`;
+          return `<span class="own-win-row"><b>${name}</b><button class="tog ${st === "classic" ? "on" : ""}" data-wk="${k}" data-ws="classic">普通窗</button><button class="tog ${st === "full" ? "on" : ""}" data-wk="${k}" data-ws="full">落地窗</button></span>`;
         }).join("");
         list.querySelectorAll("[data-wk]").forEach((b) => {
           b.onclick = () => {

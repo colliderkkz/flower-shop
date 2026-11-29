@@ -200,6 +200,14 @@
         if (a !== b) { const wa = windows[a + 1], wb = windows[b + 1]; delete windows[a + 1]; delete windows[b + 1]; if (wb) windows[a + 1] = wb; if (wa) windows[b + 1] = wa; }
         STATE.config = { ...STATE.config, ...m.config, house: { floors, stories, width, greenhouse: on ? stories : 0, windows } };
         this.emit({ type: "state", state: STATE });
+      } else if (m.type === "relocate") {
+        // moving something (the real server also checks the spot: spotAllowed in src/index.ts; the page already
+        // only offers spots that pass the same rule)
+        const p = STATE.plants.find((q) => q.id === m.id);
+        if (!p) return this.emit({ type: "error", code: "gone" });
+        if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return this.emit({ type: "error", code: "spot" });
+        p.x = Math.round(m.x); p.y = Math.round(m.y);
+        this.emit({ type: "state", state: STATE, event: { kind: "relocate", actor: "me000001", id: p.id } });
       } else if (m.type === "jelly") {
         // jellyfish in tanks, with the rules of src/jellies.ts; kept in fs_proto_jellies
         const tanks = STATE.plants.filter((p) => p.deco === "tank");
