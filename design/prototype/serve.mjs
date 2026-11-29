@@ -45,7 +45,7 @@ function mockState() {
     adopter, handle: "", keeper, adoptedAt: now - daysAgo * 86_400_000, status: "calm", mood, fullness });
   const jellies = [J(1, "小粉", "jelly-pink", "花铺", "", 30, 80, 80), J(2, "月月", "jelly-moon", "小葵", "a0001", 6, 90, 70), J(3, "灯灯", "jelly-lantern", "阿蓝", "d0004", 2, 60, 85)];
   return { plants, jellies, tanks: { [tank.id]: 4 }, ledger: [], stats: { seeds: 128, claimed: 31, online: 4 },
-    config: { flower: { on: true, draw: true, only: null }, jelly: { on: true, draw: true, only: null }, furniture: { on: true, draw: true, only: null }, house: { floors: 7, stories: 8, width: 320, greenhouse: 8, windows: { 3: "full" } } },
+    config: { flower: { on: true, draw: true, only: null }, jelly: { on: true, draw: true, only: null }, furniture: { on: true, draw: true, only: null }, house: { floors: 7, stories: 8, width: 320, greenhouse: 8, windows: { 1: "full", 2: "full", 5: "full" } } },
     serverTime: now };
 }
 
@@ -54,12 +54,12 @@ window.__MOCK_DRINKS__ = ${JSON.stringify(DRINKS_MENU)};
 window.__MOCK_JELLY_PRESETS__ = ${JSON.stringify(TEMPLATES.filter((t) => t.kind === "jelly").map((t) => ({ key: t.key, name: t.name, art: t.art })))};
 ` + fs.readFileSync(path.join(here, "mock-server.js"), "utf8");
 
-// ?hour=11 (0-23): the page's clock reads that hour of today, to look at the windows by day, at dusk or at night
+// ?hour=11 (0-23, or 16.75 for a quarter to five): the page's clock reads that hour of today, to look at the windows by day, at dusk or at night
 const HOUR_JS = `(() => {
   const h = new URLSearchParams(location.search).get("hour");
-  if (h === null || !/^\\d{1,2}$/.test(h)) return;
+  if (h === null || !/^\\d{1,2}(\\.\\d+)?$/.test(h)) return;
   const Real = Date, t = new Real();
-  t.setHours(Number(h), 0, 0, 0);
+  t.setHours(Math.floor(h), Math.round((h % 1) * 60), 0, 0);
   const off = t - Real.now();
   class D extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off); } static now() { return Real.now() + off; } }
   window.Date = D;
