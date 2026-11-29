@@ -51,7 +51,8 @@
 
   // Everything in the shop is a box standing on (x, y), the centre of its bottom edge.
   function sizeOf(p) {
-    if (isFixture(p.deco)) { const f = FIXTURES[p.deco]; return { w: f.w, h: f.h, below: f.below || 0, mount: f.mount }; }
+    const key = p.deco || (p.kind === "furniture" && paintedFixtureKey(p.art));
+    if (isFixture(key)) { const f = FIXTURES[key]; return { w: f.w, h: f.h, below: f.below || 0, mount: f.mount }; }
     const kind = p.kind || "flower";
     return { w: POT_W, h: POT_H, below: 0, mount: kind === "furniture" ? "floor" : kind };
   }
@@ -378,6 +379,7 @@
 
   const domCache = new Map();
   function dominant(art) {
+    if (paintedFixtureKey(art)) return RED;
     if (domCache.has(art)) return domCache.get(art);
     const counts = {};
     for (const ch of art.slice(0, ART_LEN)) {
@@ -463,6 +465,12 @@
     if (p.deco) return drawFixture(ctx, p, y, now);
     const kind = p.kind || "flower";
     if (kind === "flower") return drawPlant(ctx, p, y, now, ghost);
+    const key = kind === "furniture" && paintedFixtureKey(p.art);
+    if (key) {
+      const sprite = paintedSprite(ghost && mode ? mode : p, key);
+      ctx.drawImage(sprite, p.x - (sprite.width >> 1), y - FIXTURES[key].h);
+      return;
+    }
     if (kind === "furniture") return drawArtRows(ctx, p.art, p.x - 5, y - ART_H, () => 0);
     const t = now + (p.id || 0) * 777;
     const bob = ghost ? 0 : Math.round(Math.sin(t / 700) * 1.5);
@@ -486,47 +494,56 @@
     c.width = f.w;
     c.height = f.h + (f.below || 0);
     drawFixture(c.getContext("2d"), { deco, x: f.w >> 1, id: 0 }, f.h, 0);
+    return sizeFixtureCanvas(c, maxW, maxH);
+  }
+  function sizeFixtureCanvas(c, maxW = 66, maxH = 44) {
     const s = Math.min(2, maxW / c.width, maxH / c.height);
     c.style.width = Math.round(c.width * s) + "px";
     c.style.height = Math.round(c.height * s) + "px";
     return c;
   }
-  // Convert a fixture to the editable 11×15 format only when the user paints on it.
-  function fixtureDrawing(deco) {
-    const source = fixtureCanvas(deco);
-    const canvas = document.createElement("canvas");
-    canvas.width = ART_W;
-    canvas.height = ART_H;
-    const ctx = canvas.getContext("2d");
-    ctx.imageSmoothingEnabled = false;
-    const scale = Math.min(ART_W / source.width, ART_H / source.height);
-    const w = Math.max(1, Math.round(source.width * scale));
-    const h = Math.max(1, Math.round(source.height * scale));
-    ctx.drawImage(source, Math.floor((ART_W - w) / 2), ART_H - h, w, h);
-    const pixels = ctx.getImageData(0, 0, ART_W, ART_H).data;
-    const counts = new Map();
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i + 3] < 128) continue;
-      const color = [pixels[i], pixels[i + 1], pixels[i + 2]].map((v) => v.toString(16).padStart(2, "0")).join("");
-      counts.set(color, (counts.get(color) || 0) + 1);
+  // A painted copy keeps the fixture's native RGBA pixels, including partial transparency.
+  // Unpainted fixtures keep their usual live drawing and interactions.
+  function paintedFixtureKey(art) {
+    if (typeof art !== "string") return null;
+    const end = art.indexOf(":");
+    if (end < 1) return null;
+    const key = art.slice(0, end);
+    return isFixture(key) ? key : null;
+  }
+  function decodeFixture(art, key) {
+    const f = FIXTURES[key];
+    const c = document.createElement("canvas");
+    c.width = f.w;
+    c.height = f.h + (f.below || 0);
+    const bytes = atob(art.slice(key.length + 1));
+    if (bytes.length !== 4 * c.width * c.height) throw new Error("Invalid fixture dimensions");
+    const ctx = c.getContext("2d");
+    const pixels = ctx.createImageData(c.width, c.height);
+    for (let i = 0; i < bytes.length; i++) pixels.data[i] = bytes.charCodeAt(i);
+    ctx.putImageData(pixels, 0, 0);
+    return c;
+  }
+  function fixtureGeometry(grid, source) {
+    const cell = Math.floor(Math.min(grid.width / source.width, grid.height / source.height));
+    return { cell, left: (grid.width - cell * source.width) >> 1, top: grid.height - cell * source.height };
+  }
+  // Cache decoded scene sprites by item so removed items can be garbage-collected.
+  const paintedSprites = new WeakMap();
+  function paintedSprite(p, key) {
+    let sprite = paintedSprites.get(p);
+    if (!sprite || sprite.art !== p.art) {
+      sprite = { art: p.art, canvas: decodeFixture(p.art, key) };
+      paintedSprites.set(p, sprite);
     }
-    const colors = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([color]) => "#" + color);
-    const palette = [null, ...colors];
-    while (palette.length < 16) palette.push(PAL[palette.length]);
-    const rgb = palette.map((color) => color && [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)));
-    const art = [];
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i + 3] < 128 || !colors.length) { art.push("0"); continue; }
-      let best = 1, distance = Infinity;
-      for (let j = 1; j <= colors.length; j++) {
-        const d = (rgb[j][0] - pixels[i]) ** 2 + (rgb[j][1] - pixels[i + 1]) ** 2 + (rgb[j][2] - pixels[i + 2]) ** 2;
-        if (d < distance) { best = j; distance = d; }
-      }
-      art.push(best.toString(16));
-    }
-    return { art, palette };
+    return sprite.canvas;
   }
   function itemCanvas(p, maxW, maxH) {
+    const key = paintedFixtureKey(p.art);
+    if (key && p.kind === "furniture") {
+      const canvas = decodeFixture(p.art, key);
+      return sizeFixtureCanvas(canvas, maxW, maxH);
+    }
     return isFixture(p.deco) ? fixtureCanvas(p.deco, maxW, maxH) : miniCanvas(p.art, p.pot, p.status, p.kind);
   }
 
@@ -2007,7 +2024,7 @@
     const { w, h, mount } = sizeOf(item);
     const half = w >> 1;
     let x = Math.round(Math.min(W - 19 - (w - half), Math.max(19 + half, lx)));
-    let y = Math.round(ly + (isFixture(item.deco) ? h / 2 : 11)); // the pointer holds the item by its middle
+    let y = Math.round(ly + ((item.deco || paintedFixtureKey(item.art)) ? h / 2 : 11)); // the pointer holds the item by its middle
     const k = Math.max(0, Math.min(topStory, Math.floor((FLOOR_Y + 6 - y) / STORY_H)));
     const fy = FLOOR_Y - k * STORY_H;
     const others = shop.plants.filter((p) => p.id !== ignoreId);
@@ -2064,7 +2081,7 @@
       if (bestY !== null) y = bestY;
       y = Math.min(fy - 7, Math.max(fy - 44, y));
     }
-    const ok = spotAllowed({ id: ignoreId ?? -1, kind, deco: item.deco, season: item.season, x, y }, others);
+    const ok = spotAllowed({ id: ignoreId ?? -1, ...item, kind, x, y }, others);
     return { x, y, ok };
   }
 
@@ -2127,7 +2144,7 @@
 
   // what the pointer is carrying while placing or moving
   function modeItem() {
-    return { kind: mode.itemKind || "flower", deco: mode.deco || "", season: mode.season || "" };
+    return { kind: mode.itemKind || "flower", deco: mode.deco || "", art: mode.art, season: mode.season || "" };
   }
 
   function drawGhost(now) {
@@ -2150,7 +2167,7 @@
   }
   // the corner marks around a pot, or around a bigger piece's whole box
   function frameOf(p) {
-    if (!isFixture(p.deco)) return { l: p.x - 8, r: p.x + 8, t: p.y - 24, b: p.y };
+    if (!isFixture(p.deco) && !paintedFixtureKey(p.art)) return { l: p.x - 8, r: p.x + 8, t: p.y - 24, b: p.y };
     const b = frameBox(p);
     return { l: b.l - 2, r: b.r + 1, t: b.t - 2, b: b.b + 1 };
   }
@@ -2278,6 +2295,11 @@
     for (let i = shop.plants.length - 1; i >= 0; i--) {
       const p = shop.plants[i];
       if (p.deco || p.y - 16 < roofY) continue;
+      if (paintedFixtureKey(p.art)) {
+        const b = boxOf(p);
+        if (lx >= b.l && lx < b.r && ly >= b.t && ly < b.b) return { kind: "plant", p };
+        continue;
+      }
       if (lx >= p.x - 6 && lx <= p.x + 6 && ly >= p.y - 23 && ly <= p.y + 1) return { kind: "plant", p };
     }
     const fixtures = shop.plants.filter((p) => p.deco && FIXTURE_ART[p.deco])
@@ -2569,9 +2591,18 @@
       : lastOk ? last : (choices[rand(choices.length)] || { art: "0".repeat(ART_LEN) }).art;
     ed.art = start.slice(0, ART_LEN).split("");
     ed.palette = drawingPalette(start, ART_LEN, PAL);
-    // a built-in piece (window, tank, ...) is placed as it is, never drawn on
+    ed.sourceKey = null;
+    ed.bitmap = null;
+    const savedKey = kind === "furniture" && draw && paintedFixtureKey(last);
+    if (savedKey && presets.some((t) => t.key === savedKey)) {
+      try {
+        ed.bitmap = decodeFixture(last, savedKey);
+        ed.sourceKey = savedKey;
+      } catch { /* ignore a damaged local draft */ }
+    }
     ed.deco = !lastOk && !artPresets.length && !draw && presets[0] ? presets[0].key : null;
     ed.preset = ed.deco || (artPresets.find((t) => t.art === start) || {}).key || null;
+    if (ed.bitmap) ed.preset = null;
     const rows = kind === "flower" ? ART_H + 7 : ART_H;
     editor.innerHTML = `
       <div class="pw-title ${G.tone}"><span class="pw-badge">${PX.icon(G.icon, 18)}</span><span class="pw-name">${G.title}</span><span class="pw-sub">${G.sub}</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="ed-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
@@ -2722,8 +2753,13 @@
       b.onclick = () => {
         if (t.fixture) {
           ed.deco = t.key;
+          ed.sourceKey = t.key;
+          ed.bitmap = b.querySelector("canvas").cloneNode();
+          ed.bitmap.getContext("2d").drawImage(b.querySelector("canvas"), 0, 0);
         } else {
           ed.deco = null;
+          ed.bitmap = null;
+          ed.sourceKey = null;
           ed.art = t.art.split("");
           ed.palette = PAL.slice();
           if (pal) pal.querySelectorAll("button").forEach((b, i) => { if (i) b.style.background = ed.palette[i]; });
@@ -2758,6 +2794,26 @@
       custom.value = ed.palette[ed.color || 1];
       custom.oninput = () => {
         if (!ed.color) ed.color = 1;
+        if (ed.bitmap && custom.value !== ed.palette[ed.color]) {
+          const ctx = ed.bitmap.getContext("2d");
+          const image = ctx.getImageData(0, 0, ed.bitmap.width, ed.bitmap.height);
+          const before = parseInt(ed.palette[ed.color].slice(1), 16);
+          const after = parseInt(custom.value.slice(1), 16);
+          const data = image.data;
+          let changed = false;
+          for (let i = 0; i < data.length; i += 4) {
+            if (!data[i + 3] || (data[i] << 16 | data[i + 1] << 8 | data[i + 2]) !== before) continue;
+            data[i] = after >> 16;
+            data[i + 1] = (after >> 8) & 255;
+            data[i + 2] = after & 255;
+            changed = true;
+          }
+          if (changed) {
+            ctx.putImageData(image, 0, 0);
+            ed.deco = ed.preset = null;
+            markSel();
+          }
+        }
         ed.palette[ed.color] = custom.value;
         pal.querySelectorAll("button").forEach((b, i) => { b.classList.toggle("sel", i === ed.color); if (i) b.style.background = ed.palette[i]; });
         renderGrid();
@@ -2786,25 +2842,33 @@
     const grid = editor.querySelector("#ed-grid");
     const paint = (e) => {
       const r = grid.getBoundingClientRect();
+      if (ed.bitmap) {
+        const { cell, left, top } = fixtureGeometry(grid, ed.bitmap);
+        const localX = (e.clientX - r.left) * grid.offsetWidth / r.width - grid.clientLeft;
+        const localY = (e.clientY - r.top) * grid.offsetHeight / r.height - grid.clientTop;
+        const x = Math.floor((localX * grid.width / grid.clientWidth - left) / cell);
+        const y = Math.floor((localY * grid.height / grid.clientHeight - top) / cell);
+        if (x < 0 || y < 0 || x >= ed.bitmap.width || y >= ed.bitmap.height) return;
+        const ctx = ed.bitmap.getContext("2d");
+        const [red, green, blue, alpha] = ctx.getImageData(x, y, 1, 1).data;
+        if (ed.erase || !ed.color) {
+          if (!alpha) return;
+          ctx.clearRect(x, y, 1, 1);
+        } else {
+          const rgb = parseInt(ed.palette[ed.color].slice(1), 16);
+          if (alpha === 255 && (red << 16 | green << 8 | blue) === rgb) return;
+          ctx.fillStyle = ed.palette[ed.color];
+          ctx.fillRect(x, y, 1, 1);
+        }
+        ed.deco = null;
+        ed.preset = null;
+        markSel();
+        renderGrid();
+        return;
+      }
       const c = Math.floor(((e.clientX - r.left) / r.width) * ART_W);
       const row = Math.floor(((e.clientY - r.top) / r.height) * rows);
       if (c < 0 || c >= ART_W || row < 0 || row >= ART_H) return;
-      if (ed.deco) {
-        const selectedColor = ed.palette[ed.color || 1];
-        const converted = fixtureDrawing(ed.deco);
-        ed.art = converted.art;
-        ed.palette = converted.palette;
-        ed.deco = null;
-        if (!ed.erase && ed.color) {
-          let slot = ed.palette.findIndex((color, i) => i > 0 && color === selectedColor);
-          if (slot < 0) slot = ed.palette.findIndex((_, i) => i > 0 && !ed.art.includes(i.toString(16)));
-          if (slot > 0) { ed.palette[slot] = selectedColor; ed.color = slot; }
-        }
-        pal.querySelectorAll("button").forEach((b, i) => { if (i) b.style.background = ed.palette[i]; b.classList.toggle("sel", i === ed.color); });
-        custom.value = ed.palette[ed.color || 1];
-        markSel();
-        renderGrid();
-      }
       const v = (ed.erase ? 0 : ed.color).toString(16);
       if (cards && ed.preset) { ed.preset = null; markSel(); } // drawn over: now it's your own flower
       if (ed.art[row * ART_W + c] !== v) {
@@ -2834,8 +2898,16 @@
         startPlacing({ kind: "plant", itemKind: "furniture", deco, art: "", pot: 0, note });
         return;
       }
-      const art = encodeDrawing(ed.art, ed.palette, PAL);
-      const filled = ed.art.filter((v) => v !== "0").length;
+      let art, filled;
+      if (ed.bitmap) {
+        const pixels = ed.bitmap.getContext("2d").getImageData(0, 0, ed.bitmap.width, ed.bitmap.height).data;
+        filled = 0;
+        for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) filled++;
+        art = ed.sourceKey + ":" + btoa(String.fromCharCode(...pixels));
+      } else {
+        art = encodeDrawing(ed.art, ed.palette, PAL);
+        filled = ed.art.filter((v) => v !== "0").length;
+      }
       const wantSeason = kind === "flower" ? (allFlowers.find((t) => t.art === art) || {}).season || ed.season : "";
       if (kind === "flower" && !canPlantSeason(wantSeason)) return; // the button already says what is missing
       if (filled < 3) {
@@ -3693,20 +3765,25 @@
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, grid.width, grid.height);
+    const fixture = ed.bitmap || (ed.deco && editor.querySelector("#ed-tpl .fx.sel canvas"));
+    if (fixture) {
+      const { cell, left, top } = fixtureGeometry(grid, fixture);
+      for (let y = 0; y < fixture.height; y++) {
+        for (let x = 0; x < fixture.width; x++) {
+          ctx.fillStyle = (x + y) % 2 ? "#f4f1ec" : "#fbfaf7";
+          ctx.fillRect(left + x * cell, top + y * cell, cell, cell);
+        }
+      }
+      ctx.drawImage(fixture, left, top, fixture.width * cell, fixture.height * cell);
+      return;
+    }
     for (let r = 0; r < ART_H; r++) {
       for (let c = 0; c < ART_W; c++) {
         ctx.fillStyle = (r + c) % 2 ? "#f4f1ec" : "#fbfaf7";
         ctx.fillRect(c * cell, r * cell, cell, cell);
       }
     }
-    if (ed.deco && !ruleOf(ed.kind).draw) {
-      const f = fixtureCanvas(ed.deco);
-      const z = Math.max(1, Math.floor(Math.min(grid.width / f.width, grid.height / f.height)));
-      ctx.drawImage(f, (grid.width - f.width * z) >> 1, grid.height - f.height * z, f.width * z, f.height * z);
-      return;
-    }
-    const converted = ed.deco ? fixtureDrawing(ed.deco) : null;
-    const art = converted ? encodeDrawing(converted.art, converted.palette, PAL) : encodeDrawing(ed.art, ed.palette, PAL);
+    const art = encodeDrawing(ed.art, ed.palette, PAL);
     if (ed.kind === "flower") {
       ctx.drawImage(miniCanvas(art, ed.pot), 0, 0, ART_W * cell, (ART_H + 7) * cell);
     } else {
@@ -4191,7 +4268,7 @@
     const gh = mode.ghost;
     const onGhost = !!gh && Math.abs(lx - gh.x) <= 10 && ly >= gh.y - 30 && ly <= gh.y + 8;
     // grabbing the flower keeps it under the same spot of the finger instead of jumping
-    const anchor = isFixture(modeItem().deco) ? sizeOf(modeItem()).h / 2 : 11;
+    const anchor = (mode.deco || paintedFixtureKey(mode.art)) ? sizeOf(modeItem()).h / 2 : 11;
     drag = { cx: e.clientX, cy: e.clientY, onGhost, moved: false, dx: onGhost ? gh.x - lx : 0, dy: onGhost ? gh.y - anchor - ly : 0 };
     try { cv.setPointerCapture(e.pointerId); } catch {}
   });

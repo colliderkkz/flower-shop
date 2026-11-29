@@ -117,12 +117,14 @@ interface Spot {
   id?: number;
   kind: Kind;
   deco?: string;
+  art?: string;
   x: number;
   y: number;
 }
 function sizeOf(p: Spot): { w: number; h: number; below: number; mount: string } {
-  if (p.deco && isFixture(p.deco)) {
-    const f = FIXTURES[p.deco];
+  const key = p.deco || (p.kind === "furniture" && paintedFixtureKey(p.art));
+  if (isFixture(key)) {
+    const f = FIXTURES[key];
     return { w: f.w, h: f.h, below: f.below ?? 0, mount: f.mount };
   }
   return { w: POT_W, h: POT_H, below: 0, mount: p.kind === "furniture" ? "floor" : p.kind };
@@ -358,6 +360,28 @@ function isOwnerHandle(env: Env, handle: string | undefined): boolean {
 
 function validArt(input: unknown): string | null {
   return validDrawing(input, ART_LEN, 3) ? input : null;
+}
+
+// Painted fixtures use their preset's exact dimensions and four RGBA bytes per pixel.
+function paintedFixtureKey(art: unknown): string | null {
+  if (typeof art !== "string") return null;
+  const end = art.indexOf(":");
+  if (end < 1) return null;
+  const key = art.slice(0, end);
+  return isFixture(key) ? key : null;
+}
+function validPaintedFixture(art: string, key: string): boolean {
+  const f = FIXTURES[key];
+  const bytes = f.w * (f.h + (f.below || 0)) * 4;
+  const encoded = art.slice(key.length + 1);
+  if (encoded.length !== 4 * Math.ceil(bytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return false;
+  try {
+    const rgba = atob(encoded);
+    if (rgba.length !== bytes) return false;
+    let filled = 0;
+    for (let i = 3; i < bytes; i += 4) if (rgba.charCodeAt(i) && ++filled === 3) return true;
+  } catch { /* invalid base64 */ }
+  return false;
 }
 
 async function ownerHash(vid: string): Promise<string> {
@@ -789,7 +813,7 @@ export class FlowerShopDO extends DurableObject<Env> {
 
   // ---------- placement ----------
 
-  private resolveSpot(xIn: unknown, yIn: unknown, item: { id?: number; kind: Kind; deco: string }): { x: number; y: number } | null {
+  private resolveSpot(xIn: unknown, yIn: unknown, item: Omit<Spot, "x" | "y">): { x: number; y: number } | null {
     const x = Number(xIn);
     const y = Number(yIn);
     if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
@@ -825,8 +849,12 @@ export class FlowerShopDO extends DurableObject<Env> {
       const rule = peer.isOwner ? { on: true, draw: true, only: null } : this.readConfig()[kind];
       if (!rule.on) return this.fail(ws, "off");
       let art = "";
+      const paintedKey = kind === "furniture" && paintedFixtureKey(data.art);
       if (deco) {
         if (rule.only && !rule.only.includes(deco)) return this.fail(ws, "art");
+      } else if (paintedKey && typeof data.art === "string") {
+        if (!rule.draw || (rule.only && !rule.only.includes(paintedKey)) || !validPaintedFixture(data.art, paintedKey)) return this.fail(ws, "art");
+        art = data.art;
       } else {
         art = validArt(data.art) ?? "";
         if (!art) return this.fail(ws, "art");
@@ -835,7 +863,7 @@ export class FlowerShopDO extends DurableObject<Env> {
           return this.fail(ws, "art");
         }
       }
-      const spot = this.resolveSpot(data.x, data.y, { kind, deco });
+      const spot = this.resolveSpot(data.x, data.y, { kind, deco, art });
       if (!spot) return this.fail(ws, "spot");
       // a preset's season is its own; a hand-drawn flower takes the season its planter tagged it with
       const preset = kind === "flower" ? TEMPLATES.find((t) => t.kind === "flower" && t.art === art) : undefined;
@@ -985,10 +1013,12 @@ export class FlowerShopDO extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (typeof message !== "string" || message.length > 2048) return;
+    // The largest native drawing is the 78×50 counter (20,800 base64 characters).
+    if (typeof message !== "string" || message.length > 22000) return;
     let data: Record<string, unknown>;
     try {
       data = JSON.parse(message);
+      if (message.length > 2048 && !(data?.type === "plant" && data.kind === "furniture" && paintedFixtureKey(data.art))) return;
     } catch {
       return;
     }
