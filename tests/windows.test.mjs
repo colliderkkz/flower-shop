@@ -9,7 +9,7 @@ const skySource = source.slice(source.indexOf("  function sunTimes("), source.in
 const calendarSource = source.slice(source.indexOf("  function seasonAt("), source.indexOf("  const nowSeason"));
 const strokes = [];
 const context = vm.createContext({
-  Date, Math, INK: "#26221e", storyOf: () => 0,
+  Date, Math, INK: "#26221e", storyOf: () => 0, g: {}, // the scene canvas: drawn to here, windows get only their frame
   R: (_c, x, y, w, h, color) => { assert.ok([x, y, w, h].every(Number.isFinite)); strokes.push(color); },
   canvas: { save() {}, restore() {}, beginPath() {}, rect() {}, clip() {} },
 });
@@ -41,8 +41,8 @@ test("seasonal sky draws at midnight, sunrise, noon and sunset without invalid p
       context.sampleDate = new Date(2026, month, 15, hour);
       strokes.length = 0;
       vm.runInContext("skyNow = skyState(sampleDate); drawSkyWindow(canvas, 43, 37, 2000, 29, {x:74,y:66})", context);
-      assert.ok(strokes.length > 100);
-      assert.ok(strokes.every((c) => /^#[0-9a-f]{6}$/i.test(c)));
+      assert.ok(strokes.length >= 27 + 6); // a run or more on each of the 27 sky rows, plus the frame
+      assert.ok(strokes.every((c) => /^#[0-9a-f]{6}$/i.test(c) || /^rgb\(\d{1,3},\d{1,3},\d{1,3}\)$/.test(c)), strokes.find((c) => !/^#/.test(c)));
     }
   }
 });

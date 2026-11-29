@@ -37,17 +37,17 @@
     vine: { w: 10, h: 19, mount: "ceiling" },
   };
   const isFixture = (key) => typeof key === "string" && Object.hasOwn(FIXTURES, key);
-  // each floor's window style, by floor number (1 = 1F): "classic" (default) or "full" (floor-length).
-  // A floor-length window keeps the window's stored box (see cleanHouse/spotAllowed in src/index.ts), so the
-  // style only changes how it is drawn. While the owner panel is open, its choices show as a preview.
+  // each floor's window style, by floor number (1 = 1F): "classic" (default) or "full": a glass curtain wall.
+  // On a glass floor the back wall is glass from ceiling to floor; its windows (still stored, see cleanHouse in
+  // src/index.ts) are not drawn, so switching moves nothing. While the owner panel is open, its choices preview.
   let ownerWins = null;
   const winStyleAt = (k) => {
     const preview = ownerWins && editor.dataset.for === "owner" && editor.classList.contains("open");
     const set = preview ? ownerWins : (shop.config && shop.config.house && shop.config.house.windows) || {};
     return set[k + 1] === "full" ? "full" : "classic";
   };
-  const isFullWin = (p) => !!p && p.deco === "window" && Number.isFinite(p.y) && winStyleAt(storyOf(p.y)) === "full";
-  const WIN_FULL_H = 64; // from the window's top down to the floor (the classic pane is 29)
+  const glassFloor = (k) => winStyleAt(k) === "full" && themeAt(k).key !== "green"; // the greenhouse is glass already
+  const onGlassFloor = (p) => !!p && Number.isFinite(p.y) && glassFloor(storyOf(p.y));
 
   // Everything in the shop is a box standing on (x, y), the centre of its bottom edge.
   function sizeOf(p) {
@@ -90,16 +90,10 @@
     if (!fits) return false;
     if (mount !== "ceiling" && b.r > 115 && b.l < 131) return false;
     if (p.kind === "flower" && !seasonOk(p.season, p.y)) return false;
-    // nothing new hangs on the lower glass of a floor-length window (things on its floor or its rail are fine)
-    const hangs = (q) => { const qk = Math.floor((FLOOR_Y - q.y) / STORY_H); return FLOOR_Y - qk * STORY_H - q.y > 0 && sizeOf(q).mount !== "ceiling"; };
-    const onGlass = (q, win) => {
-      if (win.deco !== "window" || q.id === win.id || onSill(q, win)) return false;
-      const wk = Math.floor((FLOOR_Y - win.y) / STORY_H);
-      if (winStyleAt(wk) !== "full" || Math.floor((FLOOR_Y - q.y) / STORY_H) !== wk || !hangs(q)) return false;
-      const a = boxOf(q), w = boxOf(win);
-      return a.l < w.r && w.l < a.r && a.b > w.b;
-    };
-    if (others.some((o) => onGlass(p, o) || onGlass(o, p))) return false;
+    // nothing new hangs in front of a floor-length window's glass (wall things, and pots or tanks off the floor);
+    // things already there stay where they are and hang from the window's head on cords (overGlass)
+    const hung = (mount === "wall" && p.deco !== "window") || ((mount === "flower" || mount === "sill") && d !== 0);
+    if (hung && glassFloor(k) && b.r > GLASS_X0 - 6 && b.l < glassX1() + 6) return false;
     return !others.some((o) => {
       if (o.id === p.id || onSill(p, o) || onSill(o, p)) return false;
       const c = boxOf(o);
@@ -547,12 +541,12 @@
   }
   let skyNow = null; // set on the first frame
 
-  // ---------- the sky outside: one continuous field of dithered cloud, shared by every window ----------
-  // Each window looks out from where it really hangs on the building, so different floors see
-  // different parts of the same sky. Two cloud layers drift at different, very slow speeds (far
-  // slower than near) for depth; the low floors look into a soft haze near the horizon, the top
-  // floors into clearer, greyer-blue air. Clouds are value noise quantised into five tones with a
-  // 4 x 4 Bayer matrix, so their edges dissolve into scattered pixels instead of hard outlines.
+  // ---------- the sky outside: dotted cloud, one field shared by every window and the page ----------
+  // Clouds are drawn like a printed halftone, dots on a fixed 2 px grid: where a cloud is thin its dots are
+  // few, pale and break up at random; as it thickens they grow denser and deeper in colour, until its core
+  // closes into nearly solid patches. Two layers: a large, slow, pale one far behind, and a nearer one with
+  // the shapes and the depth. The cloud drifts; the dot grid stays on the scene's pixels. Each window looks
+  // out from where it really is, so different floors see different parts of the same sky.
   const SKY_P = 576; // the field repeats every 576 px sideways, so it can drift forever
   const SKY_Y0 = -760; // the highest scene row any window can reach (12 storeys and the roof)
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
@@ -572,11 +566,14 @@
     const v00 = skyHash(a, y0, seed), v10 = skyHash(b, y0, seed), v01 = skyHash(a, y0 + 1, seed), v11 = skyHash(b, y0 + 1, seed);
     return (v00 + (v10 - v00) * sx) * (1 - sy) + (v01 + (v11 - v01) * sx) * sy;
   }
+  // [cell width, cell height, weight] per octave; widths divide SKY_P so every layer wraps
   const SKY_OCT = {
-    near: [[48, 16, 0.5], [24, 8, 0.27], [12, 4, 0.15], [6, 2, 0.08]],
-    far: [[96, 12, 0.55], [48, 6, 0.3], [24, 3, 0.15]],
+    mass: [[192, 80, 0.5], [96, 40, 0.25], [48, 20, 0.15], [24, 10, 0.1]],
+    detail: [[48, 20, 0.55], [24, 10, 0.3], [12, 5, 0.15]],
+    far: [[288, 120, 0.6], [144, 60, 0.28], [72, 30, 0.12]],
   };
-  const skyRowCache = { near: new Map(), far: new Map() };
+  const SKY_SEED = { mass: 11, detail: 29, far: 53 };
+  const skyRowCache = { mass: new Map(), detail: new Map(), far: new Map() };
   // one row of one layer, computed once and kept
   function skyRow(layer, y) {
     const cache = skyRowCache[layer];
@@ -584,10 +581,9 @@
     if (!row) {
       row = new Float32Array(SKY_P);
       const oct = SKY_OCT[layer];
-      const seed = layer === "near" ? 11 : 29;
       for (let x = 0; x < SKY_P; x++) {
         let v = 0;
-        for (let i = 0; i < oct.length; i++) v += skyNoise(x, y, oct[i][0], oct[i][1], seed + i) * oct[i][2];
+        for (let i = 0; i < oct.length; i++) v += skyNoise(x, y, oct[i][0], oct[i][1], SKY_SEED[layer] + i) * oct[i][2];
         row[x] = v;
       }
       cache.set(y, row);
@@ -595,100 +591,179 @@
     return row;
   }
 
-  // palettes: [speck, base, upper air, cloud 1..4]
+  // palettes: [air, far dots, cloud dots light .. deep (4)], from the pale paper of day to the night's ink blue
   const SKY_PAL = {
-    night: ["#172039", "#1c2645", "#18203d", "#25315a", "#2e3b66", "#384770", "#44537b"],
-    blue: ["#3f4b7a", "#46538a", "#3b4677", "#56628f", "#67709a", "#827fa3", "#9d93ad"],
-    dawn: ["#b0bbd6", "#bdc6df", "#a9b4d2", "#d0d3e4", "#e3dade", "#f0e2da", "#f8ecdf"],
-    day: ["#abcedc", "#bcdde6", "#aecbdd", "#cbe5ea", "#d9ecec", "#e6f1ec", "#f3f6ec"],
-    dusk: ["#abb0cf", "#b8bed8", "#a5aaca", "#ccc5da", "#ddcfd6", "#edd8cf", "#f7e6d3"],
+    day: ["#f5f7fc", "#dfe6f6", "#c2cfee", "#97abe0", "#6d86cc", "#4f69b6"],
+    dawn: ["#f8f1f0", "#e7dfeb", "#ccc5e4", "#a7a7d9", "#7f87c6", "#6169b0"],
+    dusk: ["#f6e9e4", "#e6d6de", "#ccbad8", "#a99dcb", "#837ab9", "#665da3"],
+    blue: ["#2b3263", "#353e72", "#46538a", "#5a6aa3", "#7487c0", "#93a6da"],
+    night: ["#141a33", "#1d2545", "#2a365e", "#3a4a7c", "#5064a0", "#7189c8"],
   };
-  function skyPalette(d) {
+  // where the day is: between which two of night / blue / dawn / day / dusk, and how far (in 12 steps: few rebuilds)
+  function skyPhase(d) {
     const t = d.getHours() + d.getMinutes() / 60;
     const { rise, set } = sunTimes(d);
     const keys = [
       [rise - 1.1, "night"], [rise - 0.4, "blue"], [rise + 0.1, "dawn"], [rise + 1.3, "day"],
       [set - 1.2, "day"], [set - 0.2, "dusk"], [set + 0.5, "blue"], [set + 1.2, "night"],
     ];
-    if (t < keys[0][0] || t >= keys[keys.length - 1][0]) return SKY_PAL.night.slice();
+    if (t < keys[0][0] || t >= keys[keys.length - 1][0]) return ["night", "night", 0];
     for (let i = 0; i + 1 < keys.length; i++) {
       const [t0, a] = keys[i], [t1, b] = keys[i + 1];
-      if (t >= t0 && t < t1) {
-        const f = Math.round(((t - t0) / (t1 - t0)) * 12) / 12; // 12 steps per change: few rebuilds
-        return SKY_PAL[a].map((c, j) => mixHex(c, SKY_PAL[b][j], f));
+      if (t >= t0 && t < t1) return [a, b, Math.round(((t - t0) / (t1 - t0)) * 12) / 12];
+    }
+    return ["day", "day", 0];
+  }
+
+  // the colours, sun and moon for one moment; worked out once per change, shared by every pixel
+  let worldP = null;
+  function worldParams(now) {
+    const d = new Date();
+    const [a, b, f] = skyPhase(d);
+    const pal = SKY_PAL[a].map((c, j) => mixHex(c, SKY_PAL[b][j], f));
+    const s = skyNow || (skyNow = skyState(d));
+    const day = s.sun > -0.04 && s.sun < 1.04;
+    const body = skyBodyAt(day ? Math.min(1, Math.max(0, s.sun)) : s.moon);
+    const offM = Math.floor(now / 6000), offF = Math.floor(now / 16000);
+    const key = [offM, offF, pal.join(""), s.dark > 0.5, day, body.x, body.y, Math.round(s.phase * 16)].join("|");
+    if (worldP && worldP.key === key) return worldP;
+    // the sun (a warm disc in a dithered halo) or tonight's moon, as a 13 x 13 stamp, seen only in clear air
+    const stamp = new Array(169).fill(null);
+    const dot = (i, j, col) => { if (Math.abs(i) <= 6 && Math.abs(j) <= 6) stamp[(j + 6) * 13 + i + 6] = hexRgb(col); };
+    if (day) {
+      const fs = Math.min(1, Math.max(0, s.sun));
+      const col = mixHex("#f4c27e", "#f0946a", (1 - Math.sin(Math.PI * fs)) ** 2);
+      const halo = mixHex(col, pal[0], 0.55);
+      for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) {
+        const d2 = i * i + j * j;
+        if (d2 <= 36 && d2 > 9 && !(i & 1) && !(j & 1) && BAYER[((j & 3) << 2) | (i & 3)] < (1 - d2 / 36) * 1.6) dot(i, j, halo);
+        if ((Math.abs(i) <= 1 && Math.abs(j) <= 2) || (Math.abs(i) <= 2 && Math.abs(j) <= 1)) dot(i, j, col);
+      }
+    } else {
+      const k = Math.cos(s.phase * Math.PI * 2);
+      for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+        const d2 = i * i + j * j;
+        if (d2 <= 25 && d2 > 9 && !(i & 1) && !(j & 1)) dot(i, j, pal[2]);
+      }
+      for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) {
+        if ((j === 0 || j === 4) && (i === 0 || i === 4)) continue;
+        const u = (i - 2) / 2.5;
+        const w = Math.sqrt(Math.max(0, 1 - ((j - 2) / 2.5) ** 2));
+        dot(i - 2, j - 2, (s.phase < 0.5 ? u > k * w : u < -k * w) ? "#f3ecd0" : pal[2]);
       }
     }
-    return SKY_PAL.day.slice();
+    worldP = {
+      key, dark: s.dark, rgb: pal.map(hexRgb), offM, offF, stamp, bx: body.x - 6, by: body.y - 6,
+      star: hexRgb("#e9e2c4"), star2: hexRgb(mixHex(pal[0], "#e9e2c4", 0.45)),
+    };
+    return worldP;
   }
 
-  // the tone index (0..6 into the palette) of scene pixel (x, y) at time `now`
-  function skyToneAt(x, y, now, dark) {
-    const r = Math.max(SKY_Y0, Math.round(y));
-    const offN = Math.floor(now / 4200), offF = Math.floor(now / 11000);
-    const xi = ((Math.round(x) % SKY_P) + SKY_P) % SKY_P;
-    const n = skyRow("near", r)[(xi + offN) % SKY_P];
-    const f = skyRow("far", r + 400)[(xi + offF) % SKY_P];
-    const alt = Math.min(1, Math.max(0, (172 - r) / 760)); // 0 at the ground, 1 at the roof of a tall shop
-    const near = Math.min(1, Math.max(0, (n - 0.5 + alt * 0.03) * 4.2));
-    const far = Math.min(1, Math.max(0, (f - 0.55) * 3)) * 0.45;
-    const haze = Math.max(0, 1 - alt * 3.2) ** 2 * 0.35; // the lowest floors look into haze
-    let v = Math.max(near, far);
-    v = v + haze * (1 - v);
-    // half ordered, half random threshold: edges break into irregular grains, not a checkerboard
-    const th = BAYER[((r & 3) << 2) | (xi & 3)] * 0.5 + skyHash(xi + offN, r, 3) * 0.5;
-    const lvl = Math.min(4, Math.floor(v * 4 + th * 0.999));
-    if (lvl > 0) return 2 + lvl; // cloud tones 3..6
-    const h = skyHash(xi + offF, r, 7);
-    if (dark > 0.5 && h < 0.006) return -1; // a star in a clear gap
-    // clear sky: patches of deeper, greyer blue where the far layer thins out, frayed at the edges
-    const deep = (0.5 - f) * 5 + alt * 0.35;
-    if (th < deep - 0.35) return 0;
-    if (th < deep) return 2;
-    return h > 0.985 ? 2 : 1;
+  // the colour of scene pixel (x, y) outside
+  function worldRGB(x, y, P) {
+    const r = Math.max(SKY_Y0, y);
+    const xi = ((x % SKY_P) + SKY_P) % SKY_P;
+    const grid = !(x & 1) && !(y & 1); // the halftone grid
+    const half = !((x + y) & 1); // and the dots between, for the thicker parts
+    const h = skyHash(xi, r, 3);
+    // the near cloud: big masses, roughened by smaller detail
+    const m = skyRow("mass", r)[(xi + P.offM) % SKY_P];
+    const dt = skyRow("detail", r + 300)[(xi + P.offM) % SKY_P];
+    const c = (m + (dt - 0.5) * 0.4 - 0.5) * 3.2; // < 0 clear air, 0 .. 1 thin to thick
+    if (c > 0) {
+      // thin white veins wind through the body, so it reads as folds and layers, not a blot
+      const vein = Math.abs(skyRow("detail", r + 900)[(xi + P.offM) % SKY_P] - 0.5);
+      if (c > 0.18 && c < 0.85 && vein < 0.018) return P.rgb[0];
+      // density in clean bands: a thin rim of breaking dots, then the grid, then the grid filled in
+      if (c < 0.1) { if (grid && h < c / 0.1) return P.rgb[2]; }
+      else if (c < 0.38) { if (grid) return P.rgb[2]; }
+      else if (c < 0.62) { if (grid) return P.rgb[3]; if (half) return P.rgb[2]; }
+      else if (c < 0.84) { if (grid) return P.rgb[4]; return P.rgb[half ? 3 : 2]; }
+      else return P.rgb[grid ? 5 : half ? 4 : 3];
+    }
+    // clear air: the sun or moon, a pale far cloud behind, a few stars at night
+    const bi = x - P.bx, bj = y - P.by;
+    if (bi >= 0 && bi < 13 && bj >= 0 && bj < 13 && P.stamp[bj * 13 + bi]) return P.stamp[bj * 13 + bi];
+    const f = skyRow("far", r + 600)[(xi + P.offF) % SKY_P];
+    if (grid && f > 0.54 && h < (f - 0.54) * 4) return P.rgb[1];
+    if (P.dark > 0.5 && skyHash(xi + P.offF, r, 7) < 0.004) return (x + y) & 1 ? P.star : P.star2;
+    return P.rgb[0];
   }
 
-  // the cached field: only the rows and columns that some window (or the door) looks through
-  let skyField = null;
-  let skyFieldKey = "";
-  function skyRects() {
-    const out = [[7, 116, 5, 8]]; // the door's little window
-    for (const p of shop.plants) if (p.deco === "window") out.push([44 + p.x - 74, 38 + p.y - 66, 61, isFullWin(p) ? WIN_FULL_H - 2 : 27]);
+  // The sky is seen only through the shop's glass: the classic windows, the door's little window, the
+  // floor-length windows and the greenhouse panes. It is coloured into a buffer the size of the scene, a
+  // slice of rows per frame, and swapped in when done, so a change of light never stalls a frame; each
+  // frame it is laid behind the room (destination-over), clipped to those openings, after the night shade.
+  let wBuf = null;
+  let wShown = null; // the region in the buffer
+  let wJob = null;
+  let wDone = "";
+  function skyOpenings() {
+    const out = [...windowHoles(), ...glassRects()];
+    const gk = greenhouseFloor() - 1;
+    if (gk >= 0 && gk <= topStory) { const { fy, top, l, r } = roomOf(gk); out.push([l, top, r - l, fy - top - 4]); }
     return out;
   }
-  function skyFieldFor(now) {
-    if (typeof document === "undefined") return null;
-    const d = new Date();
-    const pal = skyPalette(d);
-    const dark = skyNow ? skyNow.dark : 0;
-    const rects = skyRects();
-    const key = [Math.floor(now / 4200), Math.floor(now / 11000), pal.join(""), W, dark > 0.5, Math.floor(now / 900) % 2,
-      rects.map((r) => r.join(",")).join(";")].join("|");
-    if (skyField && key === skyFieldKey) return skyField;
-    skyFieldKey = key;
-    const rows = 172 - SKY_Y0 + 1;
-    if (!skyField || skyField.width !== W || skyField.height !== rows) {
-      skyField = document.createElement("canvas");
-      skyField.width = W;
-      skyField.height = rows;
+  function drawWorld(now) {
+    const y0 = Math.max(SKY_Y0, -yOff);
+    const region = { x0: 0, y0, w: W, h: GY - y0 };
+    const rk = [y0, W].join(",");
+    const P = worldParams(now);
+    const key = rk + "|" + P.key;
+    if ((!wJob && key !== wDone) || (wJob && wJob.rk !== rk)) {
+      wJob = { rk, key, region, P, img: new ImageData(region.w, region.h), row: 0 };
     }
-    const ctx = skyField.getContext("2d");
-    const img = ctx.createImageData(W, rows);
-    const rgb = pal.map(hexRgb);
-    const star = hexRgb("#e9e2c4"), star2 = hexRgb("#9ea6c6");
-    const twinkle = Math.floor(now / 900) % 2;
-    for (const [rx, ry, rw, rh] of rects) {
-      for (let y = ry; y < ry + rh; y++) {
-        if (y < SKY_Y0 || y > 172) continue;
-        for (let x = Math.max(0, rx); x < Math.min(W, rx + rw); x++) {
-          const t = skyToneAt(x, y, now, dark);
-          const c = t < 0 ? (((x + y) & 1) === twinkle ? star : star2) : rgb[t];
-          const i = ((y - SKY_Y0) * W + x) * 4;
-          img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = 255;
+    if (wJob) {
+      const { region: R0, P: PJ, img } = wJob;
+      let budget = wBuf ? 24000 : Infinity;
+      while (wJob.row < R0.h && budget > 0) {
+        const y = R0.y0 + wJob.row;
+        let o = wJob.row * R0.w * 4;
+        for (let x = R0.x0; x < R0.x0 + R0.w; x++, o += 4) {
+          const c = worldRGB(x, y, PJ);
+          img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
         }
+        wJob.row++;
+        budget -= R0.w;
+      }
+      if (wJob.row >= R0.h) {
+        wBuf = wBuf || document.createElement("canvas");
+        wBuf.width = R0.w; wBuf.height = R0.h;
+        wBuf.getContext("2d").putImageData(img, 0, 0);
+        wShown = R0;
+        wDone = wJob.key;
+        wJob = null;
       }
     }
-    ctx.putImageData(img, 0, 0);
-    return skyField;
+    if (!wShown) return;
+    g.save();
+    g.beginPath();
+    for (const [x, y, w, h] of skyOpenings()) g.rect(x, y, w, h);
+    g.clip();
+    g.globalCompositeOperation = "destination-over";
+    // the season in the air (drawn first, so it lies in front of the sky): snow, petals, leaves, fireflies
+    const { season, dark } = skyNow || {};
+    const { x0: X, y0: Y, w, h } = wShown;
+    if (season === "winter") {
+      g.fillStyle = "#ffffff";
+      for (let i = 0, n = Math.round((w * h) / 700); i < n; i++) {
+        g.fillRect(X + Math.floor((i * 17 + now / 220 * (1 + (i % 3) * 0.4)) % w), Y + Math.floor((now / (70 + (i % 4) * 25) + i * 23) % h), 1, 1);
+      }
+    } else if (season === "spring" || season === "autumn") {
+      const cols = (season === "spring" ? ["#f6d8e0", "#eec6d2"] : ["#ecdccd", "#e2d0c2"]).map((col) => mixHex(col, "#3a4470", dark * 0.75));
+      for (let i = 0, n = Math.round((w * h) / 2600); i < n; i++) {
+        g.fillStyle = cols[i % 2];
+        g.fillRect(X + Math.floor((i * 23 + now / 260) % w), Y + Math.floor((now / (110 + (i % 3) * 30) + i * 31) % h), 1 + (i % 2), 1);
+      }
+    } else if (dark > 0.6) {
+      g.fillStyle = "#d8f27a";
+      for (let i = 0, n = Math.round(h / 10); i < n; i++) {
+        if (Math.floor(now / 600 + i * 3) % 4 === 0) continue;
+        g.fillRect(X + (i * 37 + Math.floor(now / 1500)) % w, Y + ((i * 53 + Math.floor(now / 800)) % h), 1, 1);
+      }
+    }
+    g.drawImage(wBuf, X, Y);
+    g.restore();
   }
 
   // one sun and one moon for the whole building: low, seen from the 2F window at dawn and dusk,
@@ -697,33 +772,23 @@
     return { x: Math.round(52 + f * 46), y: Math.round(50 - Math.sin(Math.PI * f) * 430) };
   }
 
+  // a classic window: in the shop its pane is a hole (cut in drawRoom) onto the sky behind, so only the
+  // frame, the cross and the sill are drawn; in a preview, with nowhere to look out from, it shows 2F's view
   function drawSkyWindow(c, wx, wy, now, wh = 29, p = {}) {
-    const { sun, dark, moon, phase, season } = skyNow || (skyNow = skyState(new Date()));
     const ih = wh - 2;
-    const bottom = wy + ih; // the last row of sky inside the frame
-    // where this pane really is in the sky (the editor preview has no place, so it borrows 2F's)
-    const ax = wx + 1 + (Number.isFinite(p.x) ? p.x - 74 : 0);
-    const ay = wy + 1 + (Number.isFinite(p.y) ? p.y - 66 : 0);
-    R(c, wx, wy, 63, wh, INK);
-    c.save();
-    c.beginPath();
-    c.rect(wx + 1, wy + 1, 61, ih);
-    c.clip();
-
-    const field = skyFieldFor(now);
-    if (field && Number.isFinite(p.y)) {
-      c.drawImage(field, ax, ay - SKY_Y0, 61, ih, wx + 1, wy + 1, 61, ih);
+    if (c === g && Number.isFinite(p.y)) {
+      R(c, wx, wy, 63, 1, INK); R(c, wx, wy + wh - 1, 63, 1, INK);
+      R(c, wx, wy, 1, wh, INK); R(c, wx + 62, wy, 1, wh, INK);
     } else {
-      // no canvas to cache into (or a preview): draw the same pixels directly
-      const pal = skyPalette(new Date());
+      R(c, wx, wy, 63, wh, INK);
+      const P = worldParams(now);
       for (let r = 0; r < ih; r++) {
         let run = 0;
         let prev = null;
         for (let i = 0; i <= 61; i++) {
-          const t = i < 61 ? skyToneAt(ax + i, ay + r, now, dark) : null;
-          const col = t === null ? null : t < 0 ? "#e9e2c4" : pal[t];
+          const col = i < 61 ? String(worldRGB(43 + 1 + i, 38 + r, P)) : null;
           if (col !== prev) {
-            if (prev) R(c, wx + 1 + i - run, wy + 1 + r, run, 1, prev);
+            if (prev) R(c, wx + 1 + i - run, wy + 1 + r, run, 1, `rgb(${prev})`);
             prev = col;
             run = 0;
           }
@@ -731,82 +796,15 @@
         }
       }
     }
-
-    // the sun: a soft disc in a dithered halo, warmer when low
-    if (sun > -0.04 && sun < 1.04) {
-      const f = Math.min(1, Math.max(0, sun));
-      const s = skyBodyAt(f);
-      const lx = wx + 1 + (s.x - ax), ly = wy + 1 + (s.y - ay);
-      if (lx > wx - 10 && lx < wx + 72 && ly > wy - 10 && ly < bottom + 10) {
-        const col = mixHex("#fff8e0", "#ffc89a", (1 - Math.sin(Math.PI * f)) ** 2);
-        const halo = mixHex(col, "#ffffff", 0.3);
-        for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) {
-          const d2 = i * i + j * j;
-          if (d2 <= 36 && d2 > 9 && BAYER[((j & 3) << 2) | (i & 3)] < (1 - d2 / 36) * 0.9) R(c, lx + i, ly + j, 1, 1, halo);
-        }
-        R(c, lx - 1, ly - 2, 3, 5, col);
-        R(c, lx - 2, ly - 1, 5, 3, col);
-      }
-    } else {
-      // the moon in tonight's phase, with a faint dithered ring
-      const m = skyBodyAt(moon);
-      const lx = wx + 1 + (m.x - ax), ly = wy + 1 + (m.y - ay);
-      if (lx > wx - 10 && lx < wx + 72 && ly > wy - 10 && ly < bottom + 10) {
-        const k = Math.cos(phase * Math.PI * 2);
-        for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
-          const d2 = i * i + j * j;
-          if (d2 <= 25 && d2 > 9 && BAYER[((j & 3) << 2) | (i & 3)] < (1 - d2 / 25) * 0.6) R(c, lx + i, ly + j, 1, 1, "#4d5a86");
-        }
-        for (let j = 0; j < 5; j++) {
-          for (let i = 0; i < 5; i++) {
-            if ((j === 0 || j === 4) && (i === 0 || i === 4)) continue;
-            const u = (i - 2) / 2.5;
-            const w = Math.sqrt(Math.max(0, 1 - ((j - 2) / 2.5) ** 2));
-            const lit = phase < 0.5 ? u > k * w : u < -k * w;
-            R(c, lx - 2 + i, ly - 2 + j, 1, 1, lit ? "#f3ecd0" : "#3a4672");
-          }
-        }
-      }
-    }
-
-    // the season in the air: snow, spring petals, autumn leaves, summer fireflies
-    if (season === "winter") {
-      for (let i = 0; i < 12; i++) {
-        const sx = wx + 1 + ((i * 17 + now / 220 * (1 + (i % 3) * 0.4)) % 61);
-        const sy = wy + 1 + ((now / (70 + (i % 4) * 25) + i * 23) % ih);
-        R(c, sx, sy, 1, 1, "#ffffff");
-      }
-    } else if (season === "spring" || season === "autumn") {
-      const cols = (season === "spring" ? ["#f6d8e0", "#eec6d2"] : ["#ecdccd", "#e2d0c2"]).map((col) => mixHex(col, "#3a4470", dark * 0.75));
-      for (let i = 0; i < 3; i++) {
-        const sx = wx + 1 + ((i * 23 + now / 260) % 61);
-        const sy = wy + 1 + ((now / (110 + i * 30) + i * 31) % ih);
-        R(c, sx, sy, 1 + (i % 2), 1, cols[i % 2]);
-      }
-    } else if (dark > 0.6) {
-      for (let i = 0; i < 4; i++) {
-        if (Math.floor(now / 600 + i * 3) % 4 === 0) continue;
-        R(c, wx + 6 + ((i * 17 + Math.floor(now / 1500)) % 50), bottom - 4 - ((i * 5 + Math.floor(now / 800)) % 6), 1, 1, "#d8f27a");
-      }
-    }
-    c.restore();
-    if (p.full) {
-      // centre mullion, a transom high up, and the old sill as a slim rail (pots still stand on it)
-      R(c, wx + 31, wy + 1, 1, ih, INK);
-      R(c, wx + 1, wy + 14, 61, 1, INK);
-      R(c, wx - 1, wy + 29, 65, 1, "#c08552");
-      R(c, wx - 1, wy + 30, 65, 1, INK);
-      // a faint glint on the lower panes
-      for (const gx of [wx + 6, wx + 38]) for (let i = 0; i < 4; i++) R(c, gx + i, wy + 40 + i, 1, 1, "rgba(255,255,255,0.55)");
-      // a wooden threshold on the floor
-      R(c, wx - 1, wy + wh, 65, 1, "#c08552");
-      return;
-    }
     R(c, wx + 31, wy + 1, 1, ih, INK);
     R(c, wx + 1, wy + Math.floor(wh / 2), 61, 1, INK);
     R(c, wx - 2, wy + wh, 67, 2, "#c08552");
     R(c, wx - 2, wy + wh + 2, 67, 1, INK);
   }
+  // the panes the shop is cut open at this frame: every classic window not on a floor-length-window floor, the door's
+  const windowHoles = () => [[7, 116, 5, 8], ...shop.plants
+    .filter((p) => p.deco === "window" && !onGlassFloor(p))
+    .map((p) => [44 + p.x - 74, 38 + p.y - 66, 61, 27])];
 
   function drawHangingVine(c, hx, topY, now) {
     const sw = Math.floor(now / 1100 + hx) % 2;
@@ -822,17 +820,16 @@
 
   function drawRoom(now) {
     skyNow = skyState(new Date());
-    const skyCol = skyNow.bands[2];
     // walls, wallpaper, props, stairs, roof and the greenery outside: one cached background layer
     g.drawImage(decorLayer(), 0, -yOff);
-    // the open door keeps the live sky in its window
+    // the open door, with the sky in its little window
     R(g, 3, 108, 13, 64, INK);
     R(g, 4, 109, 11, 62, "#b07a4a");
     R(g, 6, 115, 7, 10, INK);
-    const field = skyFieldFor(now);
-    if (field) g.drawImage(field, 7, 116 - SKY_Y0, 5, 8, 7, 116, 5, 8);
-    else R(g, 7, 116, 5, 8, skyCol);
     R(g, 12, 142, 2, 2, "#e6b84a");
+    // every window is a hole the sky is laid into (drawWorld, after the night shade): nothing drawn later in the
+    // room paints into it, and the night shade (source-atop) passes it by
+    for (const [x, y, w, h] of windowHoles()) g.clearRect(x, y, w, h);
     drawDaylight(now);
     drawCritters(now);
     R(g, 0, GY, W, 1, INK);
@@ -928,6 +925,9 @@
     const T = themeAt(k);
     const { fy, top, l, r } = roomOf(k);
     const rnd = seeded(k * 97 + 7);
+    // things fixed to the wall (a board, a print, ivy on its trellis) are left out where a floor-length window
+    // takes the wall; things hung from the ceiling (baskets, lanterns, bunting, vines) stay, in front of the glass
+    const onPane = (x0, x1, y1) => glassFloor(k) && x1 > GLASS_X0 - 8 && x0 < glassX1() + 8 && y1 > glassTop(k) - 9;
     R(c, l, top, r - l, fy - top, T.wall);
     switch (T.key) {
       case "shop": {
@@ -942,9 +942,11 @@
         for (let x = l + 8; x < r; x += 10) R(c, x, fy - 20, 1, 20, "#e3d4bc");
         // chalkboard of the day's flowers, in chalk too faint to compete
         const bx = 140;
+        if (!onPane(bx, bx + 30, top + 30)) {
         R(c, bx, top + 10, 30, 20, "#b59670"); R(c, bx + 1, top + 11, 28, 18, "#5d7564");
         for (let i = 0; i < 4; i++) R(c, bx + 4, top + 14 + i * 4, 8 + ((i * 7) % 13), 1, "#8aa392");
         R(c, bx + 22, top + 14, 3, 3, "#c79aa5"); R(c, bx + 23, top + 17, 1, 3, "#8aa392");
+        }
         // pegboard of tools
         const px = r - 52;
         R(c, px, top + 9, 34, 20, "#ead6b0");
@@ -959,6 +961,7 @@
         for (let y = top; y < fy; y++) for (let x = l; x < r; x++) if ((x + y) % 10 === 0 || (x - y + 1000) % 10 === 0) R(c, x, y, 1, 1, T.pat);
         // ivy up the trellis from both corners
         for (const [x0, h] of [[l + 3, 40], [r - 6, 52], [150, 30]]) {
+          if (onPane(x0 - 3, x0 + 3, fy)) continue;
           for (let i = 0; i < h; i++) {
             const x = x0 + Math.round(Math.sin(i / 5) * 2);
             R(c, x, fy - 3 - i, 1, 1, T.leaf2);
@@ -1016,8 +1019,10 @@
         R(c, hx - 4, top + 14, 9, 5, "#d6a688"); R(c, hx - 3, top + 15, 7, 1, "#c48f70");
         for (const [dx, len] of [[-4, 14], [-1, 20], [2, 11], [4, 17]]) for (let i = 0; i < len; i += 2) R(c, hx + dx + (i % 4 ? 1 : 0), top + 19 + i, 1, 1, T.leaf);
         // a framed cactus print
-        R(c, 146, top + 12, 14, 18, "#c4a27a"); R(c, 147, top + 13, 12, 16, "#fff6e8");
-        R(c, 152, top + 17, 3, 10, T.leaf); R(c, 150, top + 20, 2, 4, T.leaf); R(c, 155, top + 19, 2, 4, T.leaf); R(c, 153, top + 16, 1, 1, "#eaa7b8");
+        if (!onPane(146, 160, top + 30)) {
+          R(c, 146, top + 12, 14, 18, "#c4a27a"); R(c, 147, top + 13, 12, 16, "#fff6e8");
+          R(c, 152, top + 17, 3, 10, T.leaf); R(c, 150, top + 20, 2, 4, T.leaf); R(c, 155, top + 19, 2, 4, T.leaf); R(c, 153, top + 16, 1, 1, "#eaa7b8");
+        }
         break;
       }
       case "jungle": {
@@ -1057,35 +1062,37 @@
       }
     }
     if (T.key !== "shop" && T.key !== "green") { R(c, l, fy - 3, r - l, 3, T.base); R(c, l, fy - 4, r - l, 1, T.pat); }
-    // the floor's plaque, right of the stairs; the greenhouse on top has its own sign instead of a number
-    if (k > 0 && T.key !== "green") {
-      const n = String(k + 1) + "F";
-      const w = n.length * 4 + 3;
-      R(c, 134, top + 4 + (k >= topStory ? 4 : 0), w, 9, "#4f6fae"); R(c, 135, top + 5 + (k >= topStory ? 4 : 0), w - 2, 7, "#6d8fd0");
-      glyphs(c, n, 136, top + 6 + (k >= topStory ? 4 : 0), "#ffffff");
-    }
+    plaque(c, k);
+  }
+  // the floor's plaque, right of the stairs; the greenhouse on top has its own sign instead of a number
+  function plaque(c, k) {
+    const { top } = roomOf(k);
+    if (k === 0 || themeAt(k).key === "green") return;
+    const n = String(k + 1) + "F";
+    const w = n.length * 4 + 3;
+    R(c, 134, top + 4 + (k >= topStory ? 4 : 0), w, 9, "#4f6fae"); R(c, 135, top + 5 + (k >= topStory ? 4 : 0), w - 2, 7, "#6d8fd0");
+    glyphs(c, n, 136, top + 6 + (k >= topStory ? 4 : 0), "#ffffff");
   }
 
   // curtains, valances and leaves around a window, drawn in the window's first-stood coordinates (43..105, 37..65)
-  function dressWindow(c, key, now, full = false) {
-    const tieY = full ? 62 : 51, yEnd = full ? 100 : 65, s1 = full ? 5 : 3, s2 = full ? 6 : 3;
+  function dressWindow(c, key, now) {
     const curtain = (a, b) => {
-      for (let y = 38; y < yEnd; y++) {
-        const w = y < tieY - 1 ? Math.max(2, 6 - Math.floor((y - 38) / s1)) : y < tieY + 2 ? 2 : Math.min(6, 2 + Math.floor((y - tieY - 2) / s2));
+      for (let y = 38; y < 65; y++) {
+        const w = y < 50 ? 6 - Math.floor((y - 38) / 3) : y < 53 ? 2 : Math.min(6, 2 + Math.floor((y - 53) / 3));
         R(c, 44, y, w, 1, (y >> 1) % 2 ? a : b);
         R(c, 105 - w, y, w, 1, (y >> 1) % 2 ? a : b);
       }
-      R(c, 44, tieY, 3, 1, "#c08552"); R(c, 102, tieY, 3, 1, "#c08552");
+      R(c, 44, 51, 3, 1, "#c08552"); R(c, 102, 51, 3, 1, "#c08552");
     };
     const valance = (a, b) => { for (let x = 44; x < 105; x++) R(c, x, 38, 1, x % 6 < 3 ? 3 : 2, x % 12 < 6 ? a : b); };
     const sprig = (x, y, dir, l1, l2) => { for (let i = 0; i < 9; i++) { R(c, x + dir * i, y + (i >> 2), 1, 1, l2); if (i % 2) R(c, x + dir * i, y + (i >> 2) + 1, 1, 1, l1); } };
     switch (key) {
       case "shop": valance("#e8a3a3", "#fff1e6"); break;
       case "nursery": curtain("#dfeccf", "#cfe2bb"); sprig(44, 38, 1, "#94c489", "#6a9f62"); break;
-      case "fern": sprig(44, 38, 1, "#94c489", "#6a9f62"); sprig(104, 38, -1, "#94c489", "#6a9f62"); sprig(44, full ? 95 : 60, 1, "#94c489", "#6a9f62"); break;
+      case "fern": sprig(44, 38, 1, "#94c489", "#6a9f62"); sprig(104, 38, -1, "#94c489", "#6a9f62"); sprig(44, 60, 1, "#94c489", "#6a9f62"); break;
       case "herb": curtain("#f3dfa0", "#fbf0cc"); break;
       case "succulent": valance("#e9b99a", "#fbe8da"); R(c, 74, 40, 1, 2, "#a07a5a"); break;
-      case "jungle": sprig(44, 38, 1, "#7fb489", "#5c9468"); sprig(104, 38, -1, "#7fb489", "#5c9468"); sprig(104, full ? 93 : 58, -1, "#7fb489", "#5c9468"); R(c, 50, 38, 1, 10, "#5c9468"); R(c, 98, 38, 1, 14, "#5c9468"); break;
+      case "jungle": sprig(44, 38, 1, "#7fb489", "#5c9468"); sprig(104, 38, -1, "#7fb489", "#5c9468"); sprig(104, 58, -1, "#7fb489", "#5c9468"); R(c, 50, 38, 1, 10, "#5c9468"); R(c, 98, 38, 1, 14, "#5c9468"); break;
       case "moon": curtain("#c9c6ea", "#dddbf3"); R(c, 74, 39, 1, 1, "#fff3b0"); break;
       case "green": R(c, 43, 37, 63, 1, "#ffffff"); break;
     }
@@ -1182,10 +1189,85 @@
     }
   }
 
+  // ---------- floor-length windows ----------
+  // A floor set to "full" gets one big window, about 70% of the back wall, from under the plaque down to the
+  // floor, in one clear pane. Its glass is a hole in the cached background the sky is laid into (drawWorld), cut
+  // only where the wall itself was (its paint and pattern): what hangs from the ceiling stays in front of it,
+  // and paintRoom() leaves out what would have been fixed to that wall. The frame is a wooden casing on the
+  // wall: a capped head, two jambs on plinth blocks, a threshold on the floor, with a dark reveal inside
+  // (the casing's depth) and the light from the upper left like everything else in the shop.
+  // The floor's stored classic windows are not drawn meanwhile (switching back brings them back).
+  // the glass spans the same share of the wall in every house width (42 .. 238 in the standard 320);
+  // keep in step with glassSpan() in src/index.ts
+  const GLASS_X0 = 42;
+  const glassX1 = () => Math.round(GLASS_X0 + ((W - 84) * 196) / 236);
+  const glassTop = (k) => roomOf(k).top + 22 + (k >= topStory ? 4 : 0); // under the plaque and the head
+  // [x, y, w, h, k]: the glass on floor k
+  function glassRects() {
+    const out = [];
+    for (let k = 0; k <= topStory; k++) {
+      if (!glassFloor(k)) continue;
+      const y = glassTop(k), fy = roomOf(k).fy;
+      out.push([GLASS_X0, y, glassX1() - GLASS_X0, fy - 3 - y, k]);
+    }
+    return out;
+  }
+  // make the pixels of one colour set inside a rect see-through (alpha 0..255), in the cached background
+  function seeThrough(c, x, y, w, h, tones, alpha) {
+    const keys = new Set(tones.map((t) => hexRgb(t).join(",")));
+    const img = c.getImageData(x, y + yOff, w, h);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] && keys.has(d[i] + "," + d[i + 1] + "," + d[i + 2])) d[i + 3] = alpha;
+    c.putImageData(img, x, y + yOff);
+  }
+  // the shop's woods, darkest to lightest (the stairs and beams use the middle three)
+  const WOOD = ["#5e3b20", "#8a5a32", "#b07a4a", "#c98d5c", "#e2b07e"];
+  function paintGlass(c, [x, y, w, h, k]) {
+    const T = themeAt(k);
+    const fy = roomOf(k).fy;
+    seeThrough(c, x, y, w, h, [T.wall, T.pat, T.base, "#efe3cf", "#d9c6a8", "#e3d4bc"], 0);
+    const X0 = x - 6, X1 = x + w + 5; // the casing's outer columns
+    // a soft shadow the casing throws on the wall, right and below its head
+    R(c, X1 + 1, y - 6, 1, fy - y + 6, "rgba(70,45,25,0.12)");
+    // jambs: outline, a lit edge, the board, its shaded edge, then the reveal into the glass
+    for (const [jx, dir] of [[X0, 1], [X1, -1]]) {
+      R(c, jx, y - 6, 1, fy - y + 6, INK);
+      R(c, jx + dir, y - 6, 1, fy - y + 6, dir > 0 ? WOOD[4] : WOOD[1]);
+      R(c, jx + dir * 2, y - 6, 1, fy - y + 6, WOOD[3]);
+      R(c, jx + dir * 3, y - 6, 1, fy - y + 6, WOOD[2]);
+      R(c, jx + dir * 4, y - 6, 1, fy - y + 6, dir > 0 ? WOOD[1] : WOOD[2]);
+      R(c, jx + dir * 5, y - 1, 1, h + 1, WOOD[0]); // the reveal
+      // a plinth block at the foot, a step wider, where the jamb meets the floor
+      const bx = dir > 0 ? jx - 1 : jx - 5;
+      R(c, bx, fy - 8, 7, 1, INK); R(c, bx, fy - 7, 7, 1, WOOD[4]); R(c, bx, fy - 6, 7, 6, WOOD[2]); R(c, bx + (dir > 0 ? 6 : 0), fy - 6, 1, 6, WOOD[1]);
+      R(c, dir > 0 ? bx : bx + 6, fy - 8, 1, 8, INK);
+    }
+    // the head: a cap that overhangs the casing, a board, a shadow line under the cap, the reveal
+    R(c, X0 - 2, y - 9, X1 - X0 + 5, 1, INK);
+    R(c, X0 - 2, y - 8, X1 - X0 + 5, 1, WOOD[4]);
+    R(c, X0 - 2, y - 7, X1 - X0 + 5, 1, WOOD[1]);
+    R(c, X0 - 2, y - 9, 1, 3, INK); R(c, X1 + 2, y - 9, 1, 3, INK);
+    R(c, X0 + 1, y - 6, X1 - X0 - 1, 1, WOOD[3]);
+    R(c, X0 + 1, y - 5, X1 - X0 - 1, 3, WOOD[2]);
+    R(c, X0 + 1, y - 2, X1 - X0 - 1, 1, WOOD[1]);
+    R(c, x - 1, y - 1, w + 2, 1, WOOD[0]);
+    // the threshold: one board the width of the casing, its top edge catching the light
+    R(c, X0 + 5, fy - 3, X1 - X0 - 9, 1, WOOD[4]);
+    R(c, X0 + 5, fy - 2, X1 - X0 - 9, 1, WOOD[2]);
+    R(c, X0 + 5, fy - 1, X1 - X0 - 9, 1, WOOD[1]);
+    // the casing's depth falls on the glass as a faint shadow along its top and left edges
+    R(c, x, y, w, 1, "rgba(60,35,20,0.28)");
+    R(c, x, y + 1, 1, h - 1, "rgba(60,35,20,0.2)");
+    // and the glass shows itself by a few pixels of light, only at the corners
+    const hi = "rgba(255,255,255,0.6)", lo = "rgba(255,255,255,0.32)";
+    R(c, x + 3, y + 2, 3, 1, hi); R(c, x + 2, y + 3, 1, 2, hi); R(c, x + 8, y + 2, 1, 1, lo);
+    R(c, x + w - 4, y + h - 3, 1, 2, lo); R(c, x + w - 6, y + h - 2, 2, 1, lo);
+  }
+
   let decorCache = null;
   let decorKey = "";
   function decorLayer() {
-    const key = [W, H, yOff, topStory, greenhouseFloor()].join("|");
+    const key = [W, H, yOff, topStory, greenhouseFloor(), glassRects().map((r) => r[4]).join(",")].join("|");
     if (decorCache && key === decorKey) return decorCache;
     decorKey = key;
     decorCache = decorCache || document.createElement("canvas");
@@ -1196,6 +1278,13 @@
     c.save();
     c.translate(0, yOff);
     for (let k = 0; k <= topStory; k++) paintRoom(c, k);
+    for (const r of glassRects()) paintGlass(c, r);
+    // the greenhouse's panes let the sky through, faintly green
+    for (let k = 0; k <= topStory; k++) {
+      if (themeAt(k).key !== "green") continue;
+      const { fy, top, l, r } = roomOf(k);
+      seeThrough(c, l, top, r - l, fy - top - 4, [GREEN_THEME.wall], 60);
+    }
     paintStairsAndBeams(c);
     for (let k = 0; k <= topStory; k++) {
       const T = themeAt(k);
@@ -1223,15 +1312,7 @@
       if (p.deco !== "window") continue;
       const dx = p.x - 74, dy = p.y - 66;
       const fy = floorOf(p.y);
-      if (isFullWin(p)) {
-        // the glass reaches the floor: a stepped patch of sun on the boards in front of it
-        for (let i = 0; i < 4; i++) {
-          const y = fy - 1 - i;
-          const x0 = 47 + dx + i * 3, x1 = Math.min(W - 19, 103 + dx + 8 + i * 5);
-          if (x1 > x0) R(g, x0, y, x1 - x0, 1, i % 2 ? "#ffe8a0" : "#fff0bf");
-        }
-        continue;
-      }
+      if (onGlassFloor(p)) continue; // a glass floor is all light already
       const y0 = 69 + dy;
       for (let y = y0; y < fy - 1; y++) {
         const s = Math.round((y - y0) * 0.75);
@@ -1410,10 +1491,11 @@
       R(c, 70, 118, 1, 1, "#c08552");
     } },
     window: { x0: 74, y0: 66, draw(c, now, p) {
-      const full = isFullWin(p);
-      drawSkyWindow(c, 43, 37, now, full ? WIN_FULL_H : 29, full ? { ...p, full } : p);
+      // a glass floor needs no window: the whole wall is one (the stored window just isn't drawn there)
+      if (c === g && onGlassFloor(p)) return;
+      drawSkyWindow(c, 43, 37, now, 29, p);
       // each floor dresses its window its own way (inside the window's own box)
-      if (c === g) dressWindow(c, themeAt(storyOf(p.y)).key, now, full);
+      if (c === g) dressWindow(c, themeAt(storyOf(p.y)).key, now);
     } },
     tank: { x0: 96, y0: 66, draw(c, now, p) {
       R(c, 90, 52, 13, 1, INK);
@@ -1861,19 +1943,43 @@
     return { x, y, ok };
   }
 
-  // flowers hung on a wall stand on a little shelf; floors and window sills need none
+  // flowers hung on a wall stand on a little shelf, as does anything left on the sill of a window that a
+  // floor-length window hides; floors and visible window sills need none
   function hasShelf(p) {
-    if ((p.kind || "flower") !== "flower" || p.deco) return false;
+    const pot = (p.kind || "flower") === "flower" && !p.deco;
+    if (!pot && !(isFixture(p.deco) && sizeOf(p).mount === "sill")) return false; // a pot, or a tank off its sill
     const d = ((FLOOR_Y - p.y) % STORY_H + STORY_H) % STORY_H;
-    return d !== 0 && !shop.plants.some((o) => onSill(p, o));
+    return d !== 0 && !shop.plants.some((o) => onSill(p, o) && !onGlassFloor(o));
   }
 
-  // a little wooden bracket under every pot hung on the wall
+  // Something that would hang on the wall but is in front of a floor-length window's glass hangs from the
+  // window's head instead, on two cords: nothing moves, nothing floats. Returns the floor's glass top, or 0.
+  function overGlass(p) {
+    if (!onGlassFloor(p)) return 0;
+    const { mount } = sizeOf(p);
+    if (!(mount === "wall" && p.deco !== "window") && !hasShelf(p)) return 0;
+    const b = boxOf(p);
+    return b.r > GLASS_X0 - 6 && b.l < glassX1() + 6 ? glassTop(storyOf(p.y)) : 0;
+  }
+  function cords(x0, x1, top, y) {
+    for (const x of [x0, x1]) { R(g, x, top - 1, 1, y - top + 1, "#8a6a4a"); R(g, x, top - 1, 1, 1, "#5e3b20"); }
+  }
+  function hangersFor(p) {
+    const top = overGlass(p);
+    if (!top || hasShelf(p)) return;
+    const b = boxOf(p);
+    cords(b.l + 2, b.r - 3, top, b.t);
+  }
+
+  // a little wooden bracket under every pot hung on the wall (in front of glass: a board hung on cords)
   function shelfUnder(p) {
     if (!hasShelf(p)) return;
     const { x, y } = p;
+    const top = overGlass(p);
+    if (top) cords(x - 6, x + 6, top, y);
     R(g, x - 7, y, 15, 2, "#c08552");
     R(g, x - 7, y + 2, 15, 1, INK);
+    if (top) return;
     // legs at the ends, so the planter's avatar fits between them
     R(g, x - 7, y + 3, 2, 4, "#7f5539");
     R(g, x - 5, y + 3, 1, 2, "#7f5539");
@@ -2031,7 +2137,7 @@
       if (p.deco || p.y - 16 < roofY) continue;
       if (lx >= p.x - 6 && lx <= p.x + 6 && ly >= p.y - 23 && ly <= p.y + 1) return { kind: "plant", p };
     }
-    const fixtures = shop.plants.filter((p) => p.deco && FIXTURE_ART[p.deco])
+    const fixtures = shop.plants.filter((p) => p.deco && FIXTURE_ART[p.deco] && !(p.deco === "window" && onGlassFloor(p)))
       .sort((a, b) => sizeOf(a).w * sizeOf(a).h - sizeOf(b).w * sizeOf(b).h);
     for (const p of fixtures) {
       const b = boxOf(p);
@@ -3111,7 +3217,7 @@
         <button class="tog" id="own-decor" aria-expanded="false">楼层装修</button>
       </div>
       <div class="own-win" hidden>
-        <div class="muted">楼层装修 · 窗户样式 · 点一下马上能看到，保存后大家才看得到。切换不会移动或删除任何东西</div>
+        <div class="muted">楼层装修 · 背墙 · 点一下马上能看到，保存后大家才看得到。切换不会移动或删除任何东西</div>
         <div class="own-win-list"></div>
       </div>
       <div class="own-gh">
@@ -3137,7 +3243,7 @@
         list.innerHTML = Array.from({ length: topStory + 1 }, (_, i) => topStory - i).map((k) => {
           const name = k === greenhouseFloor() - 1 ? "温室" : `${k + 1}F`;
           const st = winStyleAt(k);
-          return `<span class="own-win-row"><b>${name}</b><button class="tog ${st === "classic" ? "on" : ""}" data-wk="${k}" data-ws="classic">普通窗</button><button class="tog ${st === "full" ? "on" : ""}" data-wk="${k}" data-ws="full">落地窗</button></span>`;
+          return `<span class="own-win-row"><b>${name}</b><button class="tog ${st === "classic" ? "on" : ""}" data-wk="${k}" data-ws="classic">普通窗</button><button class="tog ${st === "full" ? "on" : ""}" data-wk="${k}" data-ws="full">玻璃幕墙</button></span>`;
         }).join("");
         list.querySelectorAll("[data-wk]").forEach((b) => {
           b.onclick = () => {
@@ -4403,7 +4509,7 @@
     const order = shop.plants
       .filter((p) => p.y - 16 >= roofY)
       .sort((a, b) => !!b.deco - !!a.deco || a.y - b.y || a.x - b.x); // built-in pieces behind the rest
-    for (const p of order) shelfUnder(p);
+    for (const p of order) { hangersFor(p); shelfUnder(p); }
     for (const p of order) {
       if (mode && mode.kind === "move" && mode.id === p.id) g.globalAlpha = 0.3;
       drawItem(g, p, p.y, now, false);
@@ -4416,6 +4522,7 @@
 
     for (const a of avatars.values()) drawAvatar(a, now);
     if (isNight()) drawNight(now);
+    drawWorld(now);
     drawGhost(now);
     drawFx();
     g.restore();
