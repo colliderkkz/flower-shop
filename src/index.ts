@@ -107,9 +107,6 @@ interface House {
 const WINDOW_STYLES = ["classic", "full"] as const;
 type WindowStyle = (typeof WINDOW_STYLES)[number];
 const winStyle = (house: House, k: number): WindowStyle => house.windows[k + 1] ?? "classic";
-// the floor-length window's glass, left and right: the same share of the wall in every house width
-// (42 .. 238 in the standard 320); keep in step with GLASS_X0 / glassX1() in public/app.js
-const glassSpan = (house: House) => [42, Math.round(42 + ((house.width - 84) * 196) / 236)];
 const HOUSE = { floors: 7, width: 320, maxStories: 12, minWidth: 200, maxWidth: 480 };
 // the story (0 = 1F) the greenhouse uses: right above the ordinary floors, even while it is switched off
 const greenhouseStory = (h: House) => h.floors;
@@ -144,6 +141,19 @@ function onSill(p: Spot, win: Spot): boolean {
   return a.l >= w.l + 2 && a.r <= w.r - 2;
 }
 
+// something fixed to the wall (a window too). Pots and tanks off the floor may go in front of a floor-length
+// window: the client hangs them there in a basket from its head.
+const hangs = (q: Spot) => sizeOf(q).mount === "wall";
+// q hangs in front of window win's floor-length glass (the window's own width, from its head to the floor).
+// Keep in step with onGlass() in public/app.js.
+function onGlass(q: Spot, win: Spot): boolean {
+  if (win.deco !== "window" || q.id === win.id || !hangs(q)) return false;
+  const k = Math.floor((FLOOR_Y - win.y) / STORY_H);
+  if (Math.floor((FLOOR_Y - q.y) / STORY_H) !== k) return false;
+  const a = boxOf(q), w = boxOf(win);
+  return a.l < w.r && w.l < a.r && a.b > w.t;
+}
+
 // flowers go on floors, sills and wall shelves; furniture stands on floors (or hangs where it belongs);
 // jellyfish float in the air; nothing overlaps anything else
 function spotAllowed(p: Spot, others: Spot[], house: House): boolean {
@@ -167,14 +177,11 @@ function spotAllowed(p: Spot, others: Spot[], house: House): boolean {
   // staircase column between floors (lamps may hang above it)
   if (mount !== "ceiling" && b.r > 115 && b.l < 131) return false;
 
-  // a floor-length window is glass from its head down to the floor: things stand in front of it on the floor,
-  // but nothing new hangs there (wall things, and pots or tanks off the floor). Things already there stay; the
-  // client hangs them from the window's head on cords. The greenhouse is glass already and has no such window.
-  const hung = (mount === "wall" && p.deco !== "window") || ((mount === "flower" || mount === "sill") && d !== 0);
-  if (hung && winStyle(house, k) === "full" && k + 1 !== house.greenhouse) {
-    const [x0, x1] = glassSpan(house);
-    if (b.r > x0 - 6 && b.l < x1 + 6) return false;
-  }
+  // on a floor-length-window floor each window is glass from its head down to the floor: nothing new is fixed to
+  // the wall in front of it, and a window isn't put where something already is. Things already there stay (the
+  // client hangs them from the window's head on cords); pots and tanks hang there in baskets; things on the
+  // floor stand in front of it. The greenhouse is glass already and keeps its classic windows.
+  if (winStyle(house, k) === "full" && k + 1 !== house.greenhouse && others.some((o) => onGlass(p, o) || onGlass(o, p))) return false;
 
   return !others.some((o) => {
     if (o.id === p.id || onSill(p, o) || onSill(o, p)) return false;
