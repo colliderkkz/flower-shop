@@ -60,18 +60,53 @@
     const l = p.x - (s.w >> 1);
     return { l, r: l + s.w, t: p.y - s.h, b: p.y + s.below };
   }
-  // something fixed to the wall (a window too). Pots and tanks off the floor may go in front of a floor-length
-  // window: they hang there in a basket from its head (shelfUnder)
-  const hangs = (q) => sizeOf(q).mount === "wall";
-  // q hangs in front of window win's floor-length glass (the window's own width, from its head to the floor).
-  // Keep in step with onGlass() in src/index.ts.
-  function onGlass(q, win) {
-    if (win.deco !== "window" || q.id === win.id || !hangs(q)) return false;
-    const k = Math.floor((FLOOR_Y - win.y) / STORY_H);
-    if (Math.floor((FLOOR_Y - q.y) / STORY_H) !== k) return false;
-    const a = boxOf(q), w = boxOf(win);
-    return a.l < w.r && w.l < a.r && a.b > w.t;
+  // ---- floor-length windows and the ladder: one layout, worked out alike here and in src/index.ts ----
+  // On a floor whose windows are floor-length, each window there is one big pane (about 70% of the wall),
+  // centred where the window is installed, from under the floor's plaque down to the floor; panes that would
+  // touch are one pane. The ladder up from a floor stands at STAIR_X unless that floor's glass takes the wall
+  // there; then it stands beside the glass, as close as it can. `full(k)`: story k has floor-length windows.
+  const storyAt = (y) => Math.floor((FLOOR_Y - y) / STORY_H);
+  // [x0, x1): the glass of window `win`, in a house `w` wide (the casing reaches 8 px further each side)
+  function paneOf(win, w) {
+    const pw = Math.round(((w - 84) * 196) / 236);
+    const x0 = Math.round(Math.min(w - 27 - pw, Math.max(27, win.x - pw / 2)));
+    return [x0, x0 + pw];
   }
+  function panesOn(k, list, w, full) {
+    if (!full(k)) return [];
+    const spans = list.filter((o) => o.deco === "window" && storyAt(o.y) === k).map((o) => paneOf(o, w)).sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (const sp of spans) {
+      const last = out[out.length - 1];
+      if (last && sp[0] <= last[1] + 18) last[1] = Math.max(last[1], sp[1]);
+      else out.push([...sp]);
+    }
+    return out;
+  }
+  // the x of the ladder from story k - 1 up to story k (its rails, newel post and trimmings: x - 12 .. x + 10)
+  function ladderAt(k, list, w, full) {
+    const panes = panesOn(k - 1, list, w, full);
+    const free = (x) => x - 12 >= 20 && x + 10 <= w - 20 && panes.every(([a, b]) => x + 10 <= a - 9 || x - 12 >= b + 8);
+    for (let dd = 0; dd < w; dd++) {
+      if (free(STAIR_X - dd)) return STAIR_X - dd;
+      if (free(STAIR_X + dd)) return STAIR_X + dd;
+    }
+    return STAIR_X;
+  }
+  // q in the way of window win's glass: something fixed to the wall in front of it, or another window whose
+  // glass would run into it. Pots and tanks may go in front: they hang there in baskets (shelfUnder).
+  function onGlass(q, win, w, full) {
+    if (win.deco !== "window" || q.id === win.id) return false;
+    const k = storyAt(win.y);
+    if (!full(k) || storyAt(q.y) !== k) return false;
+    const [x0, x1] = paneOf(win, w);
+    if (q.deco === "window") { const [a, b] = paneOf(q, w); return a < x1 + 18 && x0 < b + 18; }
+    if (sizeOf(q).mount !== "wall") return false;
+    const a = boxOf(q);
+    return a.l < x1 + 8 && a.r > x0 - 8 && a.b > FLOOR_Y - k * STORY_H - 53;
+  }
+  // a window whose box isn't drawn (its floor shows floor-length glass) only takes the wall from wall things
+  const looseFrom = (win, q, full) => win.deco === "window" && full(storyAt(win.y)) && sizeOf(q).mount !== "wall";
   // a pot or a tank standing on a window's sill
   function onSill(p, win) {
     const m = sizeOf(p).mount;
@@ -79,6 +114,27 @@
     const a = boxOf(p);
     const w = boxOf(win);
     return a.l >= w.l + 2 && a.r <= w.r - 2;
+  }
+
+  // a tank on the wall in front of floor-length glass (it hangs in a basket)
+  function overPane(p, list, w, full) {
+    const b = boxOf(p);
+    return panesOn(storyAt(p.y), list, w, full).some(([x0, x1]) => b.l < x1 && b.r > x0);
+  }
+  // the ladders keep their column: the one in this room, up to the next floor, and the hole in this floor
+  // where the one from below comes up (only things low on the wall stand in its way). A floor-length window
+  // needn't keep clear: the ladder steps aside for it.
+  function clearOfLadders(p, others, w, top, full) {
+    const { mount } = sizeOf(p);
+    const k = storyAt(p.y);
+    if (mount === "ceiling" || (p.deco === "window" && full(k))) return true;
+    const b = boxOf(p), list = others.filter((o) => o.id !== p.id);
+    for (const s of [k + 1, k]) {
+      if (s < 1 || s > top || (s === k && b.b <= FLOOR_Y - k * STORY_H - 10)) continue;
+      const x = ladderAt(s, list, w, full);
+      if (b.r > x - 8 && b.l < x + 8) return false;
+    }
+    return true;
   }
 
   // Keep in step with spotAllowed() in src/index.ts (this one also stays below the visible roof).
@@ -94,21 +150,20 @@
     const wall = d >= 7 && d <= 44;
     const fits =
       mount === "floor" ? d === 0
-      : mount === "sill" ? d === 0 || sill
+      : mount === "sill" ? d === 0 || sill || (wall && overPane(p, others, W, glassFloor))
       : mount === "wall" ? d >= 2 && d + h <= CEIL
       : mount === "ceiling" ? d + h === CEIL
       : mount === "jelly" ? wall
       : d === 0 || sill || wall;
     if (!fits) return false;
-    if (mount !== "ceiling" && b.r > 115 && b.l < 131) return false;
+    if (!clearOfLadders(p, others, W, topStory, glassFloor)) return false;
     if (p.kind === "flower" && !seasonOk(p.season, p.y)) return false;
-    // on a floor-length-window floor each window is glass from its head down to the floor: nothing new is fixed
-    // to the wall in front of it, and a window isn't put where something already is. Things already there stay
-    // and hang from the window's head on cords (overGlass); pots and tanks hang there in baskets; things on the
-    // floor stand in front of it.
-    if (glassFloor(k) && others.some((o) => onGlass(p, o) || onGlass(o, p))) return false;
+    // in front of floor-length glass nothing new is fixed to the wall, and windows' glass doesn't run together.
+    // Things already there stay and hang from the window's head on cords (overGlass); pots and tanks hang
+    // there in baskets; things on the floor stand in front of it.
+    if (others.some((o) => onGlass(p, o, W, glassFloor) || onGlass(o, p, W, glassFloor))) return false;
     return !others.some((o) => {
-      if (o.id === p.id || onSill(p, o) || onSill(o, p)) return false;
+      if (o.id === p.id || onSill(p, o) || onSill(o, p) || looseFrom(o, p, glassFloor) || looseFrom(p, o, glassFloor)) return false;
       const c = boxOf(o);
       return b.l < c.r && c.l < b.r && b.t < c.b && c.t < b.b;
     });
@@ -1182,23 +1237,66 @@
     R(c, 15, GY + 4, RW + 3 - 15, 1, "#8f826d");
   }
 
+  // the floor beams, and between each two floors a ladder: two rails with rope-lashed rungs, a newel post where
+  // it comes up through the floor, ivy up one rail, and a small touch of the floor's own on the other
   function paintStairsAndBeams(c) {
     const RW = W - 18;
     for (let k = 1; k <= topStory; k++) {
       const fy = FLOOR_Y - k * STORY_H;
-      R(c, 18, fy, 99, 1, INK); R(c, 18, fy + 1, 99, 2, "#b07a4a"); R(c, 18, fy + 3, 99, 1, INK);
-      R(c, 129, fy, RW - 129, 1, INK); R(c, 129, fy + 1, RW - 129, 2, "#b07a4a"); R(c, 129, fy + 3, RW - 129, 1, INK);
-      for (let x = 24; x < RW; x += 17) if (x < 117 || x > 129) R(c, x, fy + 1, 1, 2, "#966639");
-      R(c, 130, fy - 7, 2, 7, "#8a5a32"); R(c, 129, fy - 8, 4, 2, "#d4a373");
+      const lx = ladderX(k);
+      const h0 = lx - 6, h1 = lx + 6; // the hole in the floor
+      R(c, 18, fy, h0 - 18, 1, INK); R(c, 18, fy + 1, h0 - 18, 2, "#b07a4a"); R(c, 18, fy + 3, h0 - 18, 1, INK);
+      R(c, h1, fy, RW - h1, 1, INK); R(c, h1, fy + 1, RW - h1, 2, "#b07a4a"); R(c, h1, fy + 3, RW - h1, 1, INK);
+      for (let x = 24; x < RW; x += 17) if (x < h0 || x > h1) R(c, x, fy + 1, 1, 2, "#966639");
+      // the newel post, with a turned cap
+      R(c, lx + 7, fy - 7, 2, 7, "#8a5a32"); R(c, lx + 7, fy - 7, 1, 7, "#b07a4a");
+      R(c, lx + 6, fy - 8, 4, 2, "#d4a373"); R(c, lx + 7, fy - 10, 2, 2, "#e2b07e"); R(c, lx + 6, fy - 1, 4, 1, "#5e3b20");
       const topRail = k === 1 ? fy : fy + 3;
-      R(c, 118, topRail, 2, fy + STORY_H - topRail, "#8a5a32");
-      R(c, 127, topRail, 2, fy + STORY_H - topRail, "#8a5a32");
-      for (let ry = fy + 6; ry < fy + STORY_H; ry += 7) { R(c, 120, ry, 7, 1, INK); R(c, 120, ry + 1, 7, 1, "#c08552"); }
-      // ivy winding up the ladder rail
+      const len = fy + STORY_H - topRail;
+      // rails, lit on their left edge
+      for (const rx of [lx - 5, lx + 4]) { R(c, rx, topRail, 2, len, "#8a5a32"); R(c, rx, topRail, 1, len, "#a8713f"); }
+      // rungs, each lashed to the rails with rope
+      for (let ry = fy + 6; ry < fy + STORY_H; ry += 7) {
+        R(c, lx - 3, ry, 7, 1, INK); R(c, lx - 3, ry + 1, 7, 1, "#c08552"); R(c, lx - 2, ry + 1, 3, 1, "#d49a64");
+        R(c, lx - 5, ry + 1, 2, 1, "#d8c48a"); R(c, lx + 4, ry + 1, 2, 1, "#d8c48a");
+        R(c, lx - 5, ry + 2, 1, 1, "#b8a46a"); R(c, lx + 5, ry + 2, 1, 1, "#b8a46a");
+      }
+      // ivy winding up the right rail
       const T = themeAt(k - 1);
       for (let y = fy + STORY_H - 2; y > fy + 4; y--) {
-        if (y % 5 === 0) R(c, 129, y, 2, 1, T.leaf);
-        if (y % 5 === 2) R(c, 126, y, 1, 2, T.leaf2);
+        if (y % 5 === 0) R(c, lx + 6, y, 2, 1, T.leaf);
+        if (y % 5 === 2) R(c, lx + 3, y, 1, 2, T.leaf2);
+      }
+      // and on the left rail, something of this floor's own
+      const mid = fy + 30;
+      switch (k % 4) {
+        case 0: { // a little pot hung on a hook
+          R(c, lx - 8, mid, 3, 1, INK); R(c, lx - 8, mid + 1, 1, 3, "#8a6a4a");
+          R(c, lx - 11, mid + 4, 7, 1, INK); R(c, lx - 10, mid + 5, 5, 3, "#c0653a"); R(c, lx - 10, mid + 5, 1, 3, "#d9825a");
+          R(c, lx - 9, mid + 8, 3, 1, INK);
+          R(c, lx - 10, mid + 2, 1, 2, T.leaf); R(c, lx - 8, mid + 1, 1, 3, T.leaf2); R(c, lx - 7, mid + 2, 1, 2, T.leaf);
+          break;
+        }
+        case 1: { // a string of little lights down the rail
+          const bulbs = ["#ffd166", "#ff8fab", "#7ec4f0", "#9be37a"];
+          for (let i = 0, y = fy + 8; y < fy + STORY_H - 6; y += 6, i++) {
+            R(c, lx - 6, y, 1, 3, "#5a4a3a");
+            R(c, lx - 7, y + 3, 2, 2, bulbs[i % 4]); R(c, lx - 7, y + 3, 1, 1, "#ffffff");
+          }
+          break;
+        }
+        case 2: { // a ribbon tied in a bow, its tails hanging
+          const rib = "#e07a8a", dk = "#b45566";
+          R(c, lx - 6, fy + 10, 4, 2, rib);
+          R(c, lx - 9, fy + 9, 3, 3, rib); R(c, lx - 9, fy + 9, 1, 1, dk); R(c, lx - 3, fy + 9, 3, 3, rib); R(c, lx - 1, fy + 9, 1, 1, dk);
+          R(c, lx - 6, fy + 12, 1, 5, dk); R(c, lx - 4, fy + 12, 1, 7, rib);
+          break;
+        }
+        default: { // a small lantern on a peg
+          R(c, lx - 8, mid, 3, 1, "#5e3b20"); R(c, lx - 9, mid + 1, 1, 2, INK);
+          R(c, lx - 11, mid + 3, 5, 1, INK); R(c, lx - 11, mid + 4, 1, 5, INK); R(c, lx - 7, mid + 4, 1, 5, INK);
+          R(c, lx - 10, mid + 4, 3, 5, "#ffd98a"); R(c, lx - 10, mid + 4, 1, 2, "#fff3c4"); R(c, lx - 11, mid + 9, 5, 1, INK);
+        }
       }
     }
   }
@@ -1211,15 +1309,17 @@
   // wall itself was (its paint and pattern): what hangs from the ceiling stays in front of it, and paintRoom()
   // leaves out what would have been fixed to that wall. The frame is a wooden casing: a capped head, two jambs
   // on plinth blocks, a threshold on the floor, a dark reveal inside, lit from the upper left like the shop.
-  // [x, y, w, h, k]: the glass of window p, when it is a floor-length one (else null)
-  function glassOf(p) {
-    if (!p || p.deco !== "window" || !onGlassFloor(p)) return null;
-    const k = storyOf(p.y), fy = roomOf(k).fy;
-    const b = boxOf(p);
-    const x = b.l + 6, y = b.t + 9;
-    return [x, y, b.r - 7 - x, fy - 3 - y, k];
-  }
-  const glassRects = () => shop.plants.map(glassOf).filter(Boolean);
+  // [x, y, w, h, k]: the glass on every floor-length-window floor
+  const paneRect = ([x0, x1], k) => { const fy = FLOOR_Y - k * STORY_H; return [x0, fy - 44, x1 - x0, 41, k]; };
+  const glassRects = () => {
+    const out = [];
+    for (let k = 0; k <= topStory; k++) for (const sp of panesOn(k, shop.plants, W, glassFloor)) out.push(paneRect(sp, k));
+    return out;
+  };
+  // where the ladder from story k - 1 up to story k stands
+  const ladderX = (k) => ladderAt(k, shop.plants, W, glassFloor);
+  // the glass of window p alone (while placing it), or null
+  const glassOf = (p) => (p && p.deco === "window" && onGlassFloor(p) ? paneRect(paneOf(p, W), storyOf(p.y)) : null);
   // make the pixels of one colour set inside a rect see-through (alpha 0..255), in the cached background
   function seeThrough(c, x, y, w, h, tones, alpha) {
     const keys = new Set(tones.map((t) => hexRgb(t).join(",")));
@@ -1276,7 +1376,8 @@
   let decorCache = null;
   let decorKey = "";
   function decorLayer() {
-    const key = [W, H, yOff, topStory, greenhouseFloor(), glassRects().map((r) => r.join(",")).join(";")].join("|");
+    const key = [W, H, yOff, topStory, greenhouseFloor(), glassRects().map((r) => r.join(",")).join(";"),
+      Array.from({ length: topStory }, (_, i) => ladderX(i + 1)).join(",")].join("|");
     if (decorCache && key === decorKey) return decorCache;
     decorKey = key;
     decorCache = decorCache || document.createElement("canvas");
@@ -1764,15 +1865,24 @@
     for (const a of avatars.values()) {
       const dy = a.ty - a.y;
       if (Math.abs(dy) > 0.4) {
-        const dx = STAIR_X - a.x;
-        if (Math.abs(dx) > 0.6) {
+        // one ladder at a time: walk to the ladder up (or down) from this floor, climb to the next floor, go on
+        const up = dy < 0;
+        const rel = (FLOOR_Y - a.y) / STORY_H;
+        const seg = up ? Math.floor(rel + 1e-6) + 1 : Math.ceil(rel - 1e-6);
+        const lx = ladderX(Math.max(1, Math.min(topStory, seg)));
+        const onFloor = Math.abs(rel - Math.round(rel)) < 1e-3;
+        const dx = lx - a.x;
+        if (onFloor && Math.abs(dx) > 0.6) {
           const step = Math.sign(dx) * Math.min(Math.abs(dx), WALK_SPEED * dt);
           a.x += step;
           a.face = Math.sign(step) || a.face;
           a.walking = true;
         } else {
-          a.x = STAIR_X;
-          a.y += Math.sign(dy) * Math.min(Math.abs(dy), WALK_SPEED * dt);
+          a.x = lx;
+          const stop = FLOOR_Y - (up ? seg : seg - 1) * STORY_H; // the floor this ladder leads to
+          const goal = up ? Math.max(a.ty, stop) : Math.min(a.ty, stop);
+          const gy = goal - a.y;
+          a.y = Math.abs(gy) <= WALK_SPEED * dt ? goal : a.y + Math.sign(gy) * WALK_SPEED * dt;
           a.walking = true;
         }
         continue;
@@ -1904,7 +2014,7 @@
     // The whole visible window is a target, not just a narrow strip at the sill.
     // Prefer the nearest free position so a nearby pot does not block the entire sill.
     const windows = (mount === "flower" || mount === "sill") ? others.filter((o) => {
-      if (o.deco !== "window") return false;
+      if (o.deco !== "window" || onGlassFloor(o)) return false; // a floor-length window has no sill to snap to
       const b = boxOf(o);
       return lx >= b.l - 8 && lx <= b.r + 8 && ly >= b.t - 8 && ly <= o.y + 12;
     }).sort((a, b) => Math.abs(ly - a.y) - Math.abs(ly - b.y)) : [];
@@ -1939,7 +2049,9 @@
     } else if (mount === "flower" && Math.abs(y - fy) <= 7) {
       y = fy;
     } else if (mount === "sill") {
-      y = fy;
+      // on the floor, or hung in a basket in front of floor-length glass
+      const glass = panesOn(k, others, W, glassFloor).some(([a, b]) => x + half > a && x - half < b);
+      y = glass && y < fy - 7 ? Math.min(fy - 7, Math.max(fy - 44, y)) : fy;
     } else {
       // line up with other pots on this wall
       let bestD = 5;
@@ -2033,8 +2145,8 @@
 
   // what a piece covers on screen: its box, or for a floor-length window its whole height down to the floor
   function frameBox(p) {
-    const b = boxOf(p), gl = glassOf(p);
-    return gl ? { ...b, b: roomOf(gl[4]).fy - 1 } : b;
+    const gl = glassOf(p);
+    return gl ? { l: gl[0] - 8, r: gl[0] + gl[2] + 7, t: gl[1] - 9, b: gl[1] + gl[3] + 2 } : boxOf(p);
   }
   // the corner marks around a pot, or around a bigger piece's whole box
   function frameOf(p) {
@@ -3875,7 +3987,8 @@
     walkToFloor(k) {
       const player = myAvatar();
       const y = FLOOR_Y - k * STORY_H;
-      if (player && player.ty !== y) walkTo(STAIR_X, undefined, undefined, y);
+      // stand where the ladder that brings you there comes out
+      if (player && player.ty !== y) walkTo(k > storyOf(player.ty) ? ladderX(k) : ladderX(Math.min(topStory, k + 1)), undefined, undefined, y);
     },
     focus(id) {
       const p = shop.plants.find((q) => q.id === id);

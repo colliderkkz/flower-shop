@@ -141,17 +141,75 @@ function onSill(p: Spot, win: Spot): boolean {
   return a.l >= w.l + 2 && a.r <= w.r - 2;
 }
 
-// something fixed to the wall (a window too). Pots and tanks off the floor may go in front of a floor-length
-// window: the client hangs them there in a basket from its head.
-const hangs = (q: Spot) => sizeOf(q).mount === "wall";
-// q hangs in front of window win's floor-length glass (the window's own width, from its head to the floor).
-// Keep in step with onGlass() in public/app.js.
-function onGlass(q: Spot, win: Spot): boolean {
-  if (win.deco !== "window" || q.id === win.id || !hangs(q)) return false;
-  const k = Math.floor((FLOOR_Y - win.y) / STORY_H);
-  if (Math.floor((FLOOR_Y - q.y) / STORY_H) !== k) return false;
-  const a = boxOf(q), w = boxOf(win);
-  return a.l < w.r && w.l < a.r && a.b > w.t;
+// ---- floor-length windows and the ladder: one layout, worked out alike here and in public/app.js ----
+// On a floor whose windows are floor-length, each window there is one big pane (about 70% of the wall),
+// centred where the window is installed, from under the floor's plaque down to the floor; panes that would
+// touch are one pane. The ladder up from a floor stands at STAIR_X unless that floor's glass takes the wall
+// there; then it stands beside the glass, as close as it can. `full(k)`: story k has floor-length windows.
+const STAIR_X = 123;
+type Full = (k: number) => boolean;
+const storyAt = (y: number) => Math.floor((FLOOR_Y - y) / STORY_H);
+const fullOf = (house: House): Full => (k) => winStyle(house, k) === "full" && k + 1 !== house.greenhouse;
+// [x0, x1): the glass of window `win`, in a house `w` wide (the casing reaches 8 px further each side)
+function paneOf(win: Spot, w: number): [number, number] {
+  const pw = Math.round(((w - 84) * 196) / 236);
+  const x0 = Math.round(Math.min(w - 27 - pw, Math.max(27, win.x - pw / 2)));
+  return [x0, x0 + pw];
+}
+function panesOn(k: number, list: Spot[], w: number, full: Full): [number, number][] {
+  if (!full(k)) return [];
+  const spans = list.filter((o) => o.deco === "window" && storyAt(o.y) === k).map((o) => paneOf(o, w)).sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const sp of spans) {
+    const last = out[out.length - 1];
+    if (last && sp[0] <= last[1] + 18) last[1] = Math.max(last[1], sp[1]);
+    else out.push([sp[0], sp[1]]);
+  }
+  return out;
+}
+// the x of the ladder from story k - 1 up to story k (its rails, newel post and trimmings: x - 12 .. x + 10)
+function ladderAt(k: number, list: Spot[], w: number, full: Full): number {
+  const panes = panesOn(k - 1, list, w, full);
+  const free = (x: number) => x - 12 >= 20 && x + 10 <= w - 20 && panes.every(([a, b]) => x + 10 <= a - 9 || x - 12 >= b + 8);
+  for (let dd = 0; dd < w; dd++) {
+    if (free(STAIR_X - dd)) return STAIR_X - dd;
+    if (free(STAIR_X + dd)) return STAIR_X + dd;
+  }
+  return STAIR_X;
+}
+// q in the way of window win's glass: something fixed to the wall in front of it, or another window whose
+// glass would run into it. Pots and tanks may go in front: the client hangs them there in baskets.
+function onGlass(q: Spot, win: Spot, w: number, full: Full): boolean {
+  if (win.deco !== "window" || q.id === win.id) return false;
+  const k = storyAt(win.y);
+  if (!full(k) || storyAt(q.y) !== k) return false;
+  const [x0, x1] = paneOf(win, w);
+  if (q.deco === "window") { const [a, b] = paneOf(q, w); return a < x1 + 18 && x0 < b + 18; }
+  if (sizeOf(q).mount !== "wall") return false;
+  const a = boxOf(q);
+  return a.l < x1 + 8 && a.r > x0 - 8 && a.b > FLOOR_Y - k * STORY_H - 53;
+}
+// a window whose box isn't drawn (its floor shows floor-length glass) only takes the wall from wall things
+const looseFrom = (win: Spot, q: Spot, full: Full) => win.deco === "window" && full(storyAt(win.y)) && sizeOf(q).mount !== "wall";
+// a tank on the wall in front of floor-length glass (it hangs in a basket)
+function overPane(p: Spot, list: Spot[], w: number, full: Full): boolean {
+  const b = boxOf(p);
+  return panesOn(storyAt(p.y), list, w, full).some(([x0, x1]) => b.l < x1 && b.r > x0);
+}
+// the ladders keep their column: the one in this room, up to the next floor, and the hole in this floor where
+// the one from below comes up (only things low on the wall stand in its way). A floor-length window needn't
+// keep clear: the ladder steps aside for it.
+function clearOfLadders(p: Spot, others: Spot[], w: number, top: number, full: Full): boolean {
+  const { mount } = sizeOf(p);
+  const k = storyAt(p.y);
+  if (mount === "ceiling" || (p.deco === "window" && full(k))) return true;
+  const b = boxOf(p), list = others.filter((o) => o.id !== p.id);
+  for (const s of [k + 1, k]) {
+    if (s < 1 || s > top || (s === k && b.b <= FLOOR_Y - k * STORY_H - 10)) continue;
+    const x = ladderAt(s, list, w, full);
+    if (b.r > x - 8 && b.l < x + 8) return false;
+  }
+  return true;
 }
 
 // flowers go on floors, sills and wall shelves; furniture stands on floors (or hangs where it belongs);
@@ -164,27 +222,27 @@ function spotAllowed(p: Spot, others: Spot[], house: House): boolean {
   if (k < 0 || k >= house.stories) return false;
   const d = FLOOR_Y - k * STORY_H - p.y; // height of the item's bottom above story k's floor
   const sill = others.some((o) => o.id !== p.id && onSill(p, o));
+  const full = fullOf(house);
   const wall = d >= 7 && d <= 44;
   const fits =
     mount === "floor" ? d === 0
-    : mount === "sill" ? d === 0 || sill
+    : mount === "sill" ? d === 0 || sill || (wall && overPane(p, others, house.width, full))
     : mount === "wall" ? d >= 2 && d + h <= CEIL
     : mount === "ceiling" ? d + h === CEIL
     : mount === "jelly" ? wall
     : d === 0 || sill || wall;
   if (!fits) return false;
 
-  // staircase column between floors (lamps may hang above it)
-  if (mount !== "ceiling" && b.r > 115 && b.l < 131) return false;
+  // the ladders between floors keep their column (lamps may hang above it)
+  if (!clearOfLadders(p, others, house.width, house.stories - 1, full)) return false;
 
-  // on a floor-length-window floor each window is glass from its head down to the floor: nothing new is fixed to
-  // the wall in front of it, and a window isn't put where something already is. Things already there stay (the
-  // client hangs them from the window's head on cords); pots and tanks hang there in baskets; things on the
-  // floor stand in front of it. The greenhouse is glass already and keeps its classic windows.
-  if (winStyle(house, k) === "full" && k + 1 !== house.greenhouse && others.some((o) => onGlass(p, o) || onGlass(o, p))) return false;
+  // in front of floor-length glass nothing new is fixed to the wall, and windows' glass doesn't run together.
+  // Things already there stay (the client hangs them from the window's head on cords); pots and tanks hang there
+  // in baskets; things on the floor stand in front of it. The greenhouse is glass already.
+  if (others.some((o) => onGlass(p, o, house.width, full) || onGlass(o, p, house.width, full))) return false;
 
   return !others.some((o) => {
-    if (o.id === p.id || onSill(p, o) || onSill(o, p)) return false;
+    if (o.id === p.id || onSill(p, o) || onSill(o, p) || looseFrom(o, p, full) || looseFrom(p, o, full)) return false;
     const c = boxOf(o);
     return b.l < c.r && c.l < b.r && b.t < c.b && c.t < b.b;
   });
