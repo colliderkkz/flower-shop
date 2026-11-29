@@ -2277,9 +2277,11 @@
   function setArranging(on) {
     arranging = on;
     $("#b-owner").classList.toggle("on", on);
+    if (!on && mode?.kind === "move" && mode.itemKind === "furniture") stopPlacing();
   }
 
   function canMove(p) {
+    if (me?.isOwner && p.kind === "furniture") return arranging;
     const mine = me && me.owner && p.owner === me.owner;
     return !!mine || !!(me && me.isOwner);
   }
@@ -2308,10 +2310,7 @@
       const b = frameBox(p);
       const inside = lx >= b.l && lx < b.r && ly >= b.t && ly <= b.b;
       if (inside && canMove(p)) return { kind: "plant", p };
-      if (arranging && me && me.isOwner) {
-        if (inside) return { kind: "plant", p };
-        continue;
-      }
+      if (arranging && me?.isOwner) continue;
       const dx = p.x - FIXTURE_ART[p.deco].x0;
       const dy = p.y - FIXTURE_ART[p.deco].y0;
       for (const pr of FIXTURE_PROPS[p.deco] || []) {
@@ -2319,7 +2318,6 @@
         const y = ly - dy;
         if (x >= pr.x && x <= pr.x + pr.w && y >= pr.y && y <= pr.y + pr.h) return { kind: "prop", id: pr.id, p, dx, dy };
       }
-      if (inside && canMove(p)) return { kind: "plant", p };
     }
     return null;
   }
