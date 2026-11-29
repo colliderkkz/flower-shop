@@ -4687,10 +4687,13 @@
       const ceil = k === topStory ? roofY : fy - STORY_H + 3;
       glow(lampX, ceil, ceil, fy, [8, 18, 30, 44, 60]);
     }
-    const pendants = shop.plants.filter((p) => p.deco === "pendant");
-    for (const p of lampOn ? pendants : []) {
-      const k = storyOf(p.y);
-      glow(p.x, p.y - 1, ceilingOf(k), FLOOR_Y - k * STORY_H, [8, 18, 30]);
+    const lamps = lampOn ? shopLamps() : [];
+    for (const L of lamps) {
+      const fy = FLOOR_Y - L.k * STORY_H;
+      glow(L.x, L.y, ceilingOf(L.k), fy, L.floor ? [4, 8, 13, 20] : [5, 10, 18, 30]);
+      g.fillStyle = "rgba(255, 214, 150, 0.12)"; // a warm patch on the floor beneath
+      g.fillRect(L.x - 9, fy - 1, 18, 1);
+      g.fillRect(L.x - 6, fy - 2, 12, 1);
     }
     g.restore();
     // the ceiling lamps themselves stay bright
@@ -4701,7 +4704,85 @@
       R(g, lampX - 4, ceil + 1, 9, 2, "#fff3b0");
       R(g, lampX - 2, ceil + 1, 5, 1, "#ffffff");
     }
-    for (const p of lampOn ? pendants : []) R(g, p.x - 1, p.y - 1, 3, 1, "#fff3b0");
+    // and so do the shades of the lamps that are on, with a halo round each bulb
+    for (const L of lamps) {
+      drawLampShade(L, true);
+      lampHalo(L, 9, 0.4);
+    }
+  }
+
+  // ---------- lamps ----------
+  // The pendant (built-in or a painted copy) and the floor lamp (its drawing, or one redrawn from it) give
+  // light while the lamps are on: a soft halo by day, and at night a pool of light and a shade that stays lit.
+  const LAMP_RIM = 6; // the floor lamp's shade ends on this row of its 11 x 15 drawing
+  let lampMask = null;
+  function floorLampLike(art) {
+    if (typeof art !== "string" || art.length < ART_LEN) return false;
+    if (!lampMask) {
+      const t = templates.find((t) => t.key === "lamp");
+      if (!t) return false;
+      lampMask = t.art;
+    }
+    let off = 0; // a recoloured or retouched lamp still counts, as long as it keeps the lamp's shape
+    for (let i = 0; i < ART_LEN; i++) if ((art.charCodeAt(i) === 48) !== (lampMask.charCodeAt(i) === 48) && ++off > 8) return false;
+    return true;
+  }
+  // every lamp in the shop: where its light comes from (x, y) and which floor it lights
+  function shopLamps() {
+    const out = [];
+    const roofY = 31 - yOff;
+    for (const p of shop.plants) {
+      if (p.y - 16 < roofY) continue;
+      const painted = p.kind === "furniture" && paintedFixtureKey(p.art);
+      if (p.deco === "pendant" || painted === "pendant") out.push({ p, x: p.x, y: p.y - 1, k: storyOf(p.y), painted: !!painted });
+      else if (!p.deco && !painted && p.kind === "furniture" && floorLampLike(p.art)) out.push({ p, x: p.x, y: p.y - ART_H + LAMP_RIM + 1, k: storyOf(p.y), floor: true });
+    }
+    return out;
+  }
+  // a round halo of warm light, solid in the middle and dotted at the edge, whole scene pixels only
+  function lampHalo(L, rad, a) {
+    g.save();
+    for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++) {
+      const d2 = i * i + j * j;
+      if (d2 > rad * rad || (d2 > (rad * rad) / 3 && (i + j) & 1)) continue;
+      g.fillStyle = `rgba(255, 228, 160, ${(a * (1 - d2 / (rad * rad + 1))).toFixed(3)})`;
+      g.fillRect(L.x + i, L.y + j, 1, 1);
+    }
+    g.restore();
+  }
+  // the lit shade and bulb, drawn over the night's shadow (warmer when `lit`)
+  function drawLampShade(L, lit) {
+    const p = L.p;
+    if (L.floor) {
+      const pal = drawingPalette(p.art, ART_LEN, PAL);
+      const top = p.y - ART_H;
+      for (let r = 0; r <= LAMP_RIM; r++) for (let c = 0; c < ART_W; c++) {
+        const ch = p.art.charCodeAt(r * ART_W + c);
+        if (ch === 48) continue;
+        const idx = ch <= 57 ? ch - 48 : ch - 87;
+        R(g, p.x - 5 + c, top + r, 1, 1, lit && idx !== 1 ? mixHex(pal[idx], "#fff3b0", 0.35) : pal[idx]);
+      }
+      R(g, p.x - 2, top + LAMP_RIM + 1, 5, 1, "#fff3b0"); // the bulb, under the rim
+      R(g, p.x, top + LAMP_RIM + 1, 1, 1, "#ffffff");
+    } else if (L.painted) {
+      const s = paintedSprite(p, "pendant");
+      g.drawImage(s, 0, s.height - 6, s.width, 6, p.x - (s.width >> 1), p.y - 6, s.width, 6);
+      R(g, p.x - 1, p.y - 1, 3, 1, "#fff3b0");
+    } else {
+      R(g, p.x - 5, p.y - 5, 11, 4, INK);
+      R(g, p.x - 4, p.y - 5, 9, 3, RED);
+      R(g, p.x - 3, p.y - 5, 2, 1, "#ff6b6b");
+      R(g, p.x - 1, p.y - 1, 3, 1, "#fff3b0");
+      R(g, p.x, p.y - 1, 1, 1, "#ffffff");
+    }
+  }
+  // by day: just the halo round each bulb that is on
+  function drawLampsByDay() {
+    if (!lampOn) return;
+    for (const L of shopLamps()) {
+      lampHalo(L, 6, 0.35);
+      if (L.floor) R(g, L.x - 2, L.y, 5, 1, "#fff3b0");
+    }
   }
 
   function setNight(on) {
@@ -4743,6 +4824,7 @@
 
     for (const a of avatars.values()) drawAvatar(a, now);
     if (isNight()) drawNight(now);
+    else drawLampsByDay();
     drawWorld(now);
     drawGhost(now);
     drawFx();
