@@ -234,9 +234,9 @@ html.night .post.sys .post-body .go { color: var(--blue-hi); }
 .fcard .meta { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .fcard .meta .t { display: flex; align-items: baseline; gap: 6px; }
 .fcard .meta .t b { font-weight: normal; }
-.fcard .meta .t small { color: #8d8291; }
+.fcard .meta .t small { color: #665b6b; }
 .fcard .meta .row2 { display: flex; align-items: center; gap: 8px; color: #554a5c; }
-.fcard .meta .row3 { display: flex; align-items: center; gap: 4px; color: #8d8291; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fcard .meta .row3 { display: flex; align-items: center; gap: 4px; color: #665b6b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fcard .meter { background: #2b2530; }
 .fcard .meter i { width: 12px; height: 6px; }
 .fcard .go { align-self: end; display: flex; align-items: center; gap: 4px; color: #3456a8; padding-bottom: 2px; }
@@ -332,10 +332,10 @@ html.night .reply .bub::before { background:
   background: transparent; color: var(--ink);
   font: 12px/12px var(--font-px); text-align: left;
 }
-.pmenu button:hover, .pmenu button:focus-visible { background: var(--blue); color: #fff; outline: none; text-shadow: 1px 1px 0 var(--blue-deep); }
+.pmenu button:hover, .pmenu button:focus-visible { background: var(--blue); color: #181528; outline: none; }
 .pmenu button.danger { color: var(--rose-deep); }
 html.night .pmenu button.danger { color: var(--rose); }
-.pmenu button.danger:hover { background: var(--rose-lo); color: #fff; text-shadow: 1px 1px 0 var(--rose-deep); }
+.pmenu button.danger:hover { background: var(--rose-deep); color: #fff; }
 .pmenu hr { border: 0; height: 2px; margin: 2px 0; background: repeating-linear-gradient(90deg, var(--paper-3) 0 4px, transparent 4px 8px); }
 
 /* ---------- list states ---------- */
@@ -393,7 +393,7 @@ html.night .feed-empty .scene { background-color: #22305a; }
 }
 .composer-layer[hidden] { display: none; }
 html.feed-open .composer-layer.on-feed { place-items: center end; padding-right: 40px; }
-.composer { position: relative; width: min(380px, calc(100vw - 16px)); animation: win-in 160ms steps(4); }
+.composer { max-height: 100dvh; overflow-y: auto; position: relative; width: min(380px, calc(100vw - 16px)); animation: win-in 160ms steps(4); }
 .composer .pw-body { display: flex; flex-direction: column; gap: 10px; }
 .composer .who { display: flex; align-items: center; gap: 8px; font: 12px/16px var(--font-px); }
 .composer .who .muted { color: var(--muted); }
@@ -404,9 +404,9 @@ html.feed-open .composer-layer.on-feed { place-items: center end; padding-right:
 .composer .foot { display: flex; align-items: center; gap: 4px; }
 .composer .count { font: 12px/12px var(--font-px); color: var(--muted); font-variant-numeric: tabular-nums; margin-right: auto; display: flex; align-items: center; gap: 8px; }
 .composer .count .meter i { width: 6px; height: 8px; }
-.composer .count.warn { color: var(--sun-deep); }
-.composer .count.over { color: var(--rose-deep); }
-.composer .hint { margin: -4px 0 0; color: var(--rose-deep); font: 12px/12px var(--font-px); min-height: 12px; }
+.composer .count.warn { color: var(--warning-text); }
+.composer .count.over { color: var(--error-text); }
+.composer .hint { margin: -4px 0 0; color: var(--error-text); font: 12px/12px var(--font-px); min-height: 12px; }
 /* the avatar editor: a small pixel window of its own (presets / 16 x 16 board / picture import) */
 .av-layer { z-index: 85; }
 .avwin .avw-pane[hidden] { display: none; }
@@ -416,7 +416,7 @@ html.feed-open .composer-layer.on-feed { place-items: center end; padding-right:
 .avwin .avw-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 18px 8px; cursor: pointer;
   border: 2px dashed var(--muted); background: transparent; color: var(--ink); font: 12px/16px var(--font-px); }
 .avwin .avw-drop small { color: var(--muted); font: inherit; }
-.avwin .avw-drop:hover, .avwin.drop .avw-drop { border-color: var(--sun-deep); color: var(--sun-deep); }
+.avwin .avw-drop:hover, .avwin.drop .avw-drop { border-color: var(--warning-text); color: var(--warning-text); }
 .avwin.drop { outline: 3px dashed var(--sun-lo); outline-offset: 2px; }
 .avwin .avd-imp { margin-top: 8px; }
 .avwin .avw-src { color: var(--muted); }
@@ -537,7 +537,7 @@ html.feed-open .feed-peek { display: none; }
 .prof-links .links { list-style: none; margin: 0; padding: 4px 12px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
 .prof-links .links { flex-direction: column; gap: 2px; }
 .prof-links .links a { display: inline-flex; align-items: center; gap: 4px; font: 12px/18px var(--font-px); color: var(--ink); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
-.prof-links .links a:hover { color: var(--sun-deep); }
+.prof-links .links a:hover { color: var(--warning-text); }
 
 /* the stage: a sky-ish wall with a wooden rail; charms hang below it */
 .charm-stage {
@@ -594,7 +594,7 @@ html.night .charm-stage { background: linear-gradient(180deg, #1d2450 0, #262c58
 .charm-grid .cg[aria-pressed="true"] { background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); }
 html.night .charm-grid .cg[aria-pressed="true"] { color: #4a3206; }
 html.night .charm-grid .cg[aria-pressed="true"] small { color: #8a6420; }
-.charm-grid .cg[aria-pressed="true"]::after { content: "挂着"; position: absolute; right: 2px; top: 2px; padding: 0 2px; font-size: 10px; line-height: 12px; background: var(--sun-lo); color: #fff; }
+.charm-grid .cg[aria-pressed="true"]::after { content: "挂着"; position: absolute; right: 2px; top: 2px; padding: 0 2px; font-size: 10px; line-height: 12px; background: var(--sun-lo); color: var(--on-sun); }
 .charm-grid .cg .px { display: block; }
 
 @media (prefers-reduced-motion: reduce) {

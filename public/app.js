@@ -2359,7 +2359,7 @@
     let left = Math.round(cx - w / 2);
     let top = Math.round(cy - h - 12);
     left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
-    if (top < 8) top = Math.min(window.innerHeight - h - 8, Math.round(cy + 16));
+    if (top < 8) top = Math.max(8, Math.min(window.innerHeight - h - 8, Math.round(cy + 16)));
     el.style.left = left + "px";
     el.style.top = top + "px";
   }
@@ -2937,14 +2937,9 @@
     const cell = Math.max(6, Math.min(16, Math.floor((window.innerHeight / z - (kind === "flower" ? 250 : 170)) / rows),
       Math.floor((window.innerWidth / z - 160) / ART_W)));
     grid.style.width = ART_W * cell + "px";
-    grid.style.height = rows * cell + "px";
 
     editor.classList.add("open");
     editor.dataset.for = "add";
-    editor.style.maxWidth = Math.floor((window.innerWidth - 20) / z) + "px";
-    editor.style.maxHeight = Math.floor((window.innerHeight - 20) / z) + "px";
-    editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth * z) / 2)) + "px";
-    editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight * z) / 2)) + "px";
     renderGrid();
   }
 
@@ -3036,15 +3031,8 @@
       if (m && m.bought && m.bought.kind === "drink") editor.querySelector(`[data-d="${m.bought.key}"] .ci-art`)?.classList.add("drop");
       if (m && m.bought && m.bought.kind === "item") editor.querySelector(`[data-it="${m.bought.key}"] .ci-art`)?.classList.add("drop");
     };
-    const z = uiZoom(editor);
     editor.classList.add("open");
     editor.dataset.for = "cafe";
-    editor.style.maxWidth = Math.floor((window.innerWidth - 20) / z) + "px";
-    editor.style.maxHeight = Math.floor((window.innerHeight - 20) / z) + "px";
-    if (!wasOpen) {
-      editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth * z) / 2)) + "px";
-      editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight * z) / 2)) + "px";
-    }
   }
 
   // the server confirmed a purchase: a little fanfare at the counter
@@ -3118,15 +3106,8 @@
     editor.querySelector("#bag-x").onclick = closeEditor;
     editor.querySelector("#bag-cafe").onclick = () => { cafeTab = "items"; openCafe(); };
     editor.querySelector("#bag-profile").onclick = () => { closeEditor(); window.FlowerFeed?.editProfile?.("charms"); };
-    const z = uiZoom(editor);
     editor.classList.add("open");
     editor.dataset.for = "bag";
-    editor.style.maxWidth = Math.floor((window.innerWidth - 20) / z) + "px";
-    editor.style.maxHeight = Math.floor((window.innerHeight - 20) / z) + "px";
-    if (!wasOpen) {
-      editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth * z) / 2)) + "px";
-      editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight * z) / 2)) + "px";
-    }
   }
 
   function renderGrants(list) {
@@ -3195,18 +3176,10 @@
     closePop();
     closeEmotes();
     if (mode) stopPlacing();
-    const wasOpen = editor.classList.contains("open") && editor.dataset.for === "tank";
     tankView = { id: p.id, sel, sig: "", spots: [], panel: "", to: null };
     renderTank(true);
-    const z = uiZoom(editor);
     editor.classList.add("open");
     editor.dataset.for = "tank";
-    editor.style.maxWidth = Math.floor((window.innerWidth - 20) / z) + "px";
-    editor.style.maxHeight = Math.floor((window.innerHeight - 20) / z) + "px";
-    if (!wasOpen) {
-      editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth * z) / 2)) + "px";
-      editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight * z) / 2)) + "px";
-    }
     requestAnimationFrame(animateTank);
   }
   const fmtDate = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -3552,13 +3525,8 @@
       tone([523, 784], 0.05);
       closeEditor();
     };
-    const z = uiZoom(editor);
     editor.classList.add("open");
     editor.dataset.for = "owner";
-    editor.style.maxWidth = Math.floor((window.innerWidth - 20) / z) + "px";
-    editor.style.maxHeight = Math.floor((window.innerHeight - 20) / z) + "px";
-    editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth * z) / 2)) + "px";
-    editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight * z) / 2)) + "px";
   }
 
   // ---------- character editor ----------
@@ -3712,13 +3680,8 @@
     const cell = Math.max(8, Math.min(18, Math.floor((window.innerHeight - 110) / CHAR_H),
       Math.floor((window.innerWidth - 160) / CHAR_W)));
     grid.style.width = CHAR_W * cell + "px";
-    grid.style.height = CHAR_H * cell + "px";
 
     editor.classList.add("open");
-    editor.style.maxWidth = window.innerWidth - 20 + "px";
-    editor.style.maxHeight = window.innerHeight - 20 + "px";
-    editor.style.left = Math.max(10, Math.round((window.innerWidth - editor.offsetWidth) / 2)) + "px";
-    editor.style.top = Math.max(10, Math.round((window.innerHeight - editor.offsetHeight) / 2)) + "px";
     renderCharGrid();
   }
 

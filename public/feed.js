@@ -450,7 +450,7 @@
       : `<button role="menuitem" data-m="copy">${PX.icon("share", 12)}复制链接</button><hr /><button role="menuitem" class="danger" data-m="report">${PX.icon("flag", 12)}举报</button>`;
     document.body.appendChild(m);
     const r = anchor.getBoundingClientRect();
-    m.style.left = Math.min(innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth) + "px";
+    m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth)) + "px";
     m.style.top = Math.min(innerHeight - m.offsetHeight - 8, r.bottom + 6) + "px";
     m.querySelector("button").focus();
     m.onclick = async (e) => {

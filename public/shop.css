@@ -109,8 +109,8 @@ html.night .floors { border-image-source: var(--fr-win-night); }
   text-align: left;
 }
 .floors .fl:hover { background: var(--paper-2); color: var(--ink); }
-.floors .fl .n { display: grid; place-items: center; height: 16px; background: #6d8fd0; color: #fff; box-shadow: inset 0 -2px 0 #4f6fae; }
-.floors .fl.gh .n { background: var(--sage-lo); box-shadow: inset 0 -2px 0 var(--sage-deep); }
+.floors .fl .n { display: grid; place-items: center; height: 16px; background: #415f9b; color: #fff; box-shadow: inset 0 -2px 0 #4f6fae; }
+.floors .fl.gh .n { background: var(--sage-deep); box-shadow: inset 0 -2px 0 var(--sage-deep); }
 .floors .fl .c { display: flex; align-items: center; gap: 2px; color: var(--muted); min-width: 30px; justify-content: flex-end; }
 .floors .fl .c .px { display: block; }
 .floors .fl[aria-current="true"] { background: var(--sun-hi); color: var(--ink); box-shadow: inset 4px 0 0 var(--sun-lo); }
@@ -223,7 +223,7 @@ html.night .only-day { display: none !important; }
 }
 .pop-well.r2 { background-color: #d9e7f5; border-image-source: var(--fr-plate-blue); }
 .pop-well.r3 { background-color: #ffe4bc; border-image-source: var(--fr-plate-sun); }
-.pop-well .no { position: absolute; left: 2px; top: 2px; font: 12px/12px var(--font-px); color: #8d8291; }
+.pop-well .no { position: absolute; left: 2px; top: 2px; font: 12px/12px var(--font-px); color: #665b6b; }
 .pop-art { width: 44px; height: 88px; image-rendering: pixelated; }
 .pop-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .pop-info .display { font-size: 24px; line-height: 24px; --drop: var(--sun-lo); margin: 2px 0 4px; }
@@ -273,7 +273,7 @@ html.night #emotes button[data-e] { border-image-source: var(--fr-plate-night); 
 #emotes button[data-e]:hover { background-color: var(--sun-hi); }
 html.night #emotes button[data-e]:hover { background-color: #3d3418; }
 #emotes button[data-e]:active { transform: translateY(2px); }
-#emotes button[data-e="look"], #emotes button[data-e="draw"] { background-color: var(--blue); color: #fff; border-image-source: var(--fr-plate-blue); text-shadow: 1px 1px 0 var(--blue-deep); }
+#emotes button[data-e="look"], #emotes button[data-e="draw"] { background-color: var(--blue); color: #181528; border-image-source: var(--fr-plate-blue); }
 
 /* the old controls re-cut as keycaps, so app.js keeps working */
 .cta {
@@ -381,7 +381,7 @@ html.night .bubble { border-image-source: var(--fr-plate-night); }
   #dock.toolbar { top: 6px; right: 6px; gap: 0; }
   .tb { width: 42px; }
   .tb .ico { width: 32px; height: 32px; }
-  .tb .lbl { display: none; }
+  .tb .lbl, html.night .tb .lbl.only-night { display: none !important; }
   #sill { top: 64px; right: 10px; }
   .wrap { padding-bottom: 58px; }
 }
@@ -412,24 +412,24 @@ html.night .bubble { border-image-source: var(--fr-plate-night); }
 .cafe-item .ci-tag.got { background: var(--sage-hi); color: var(--sage-deep); box-shadow: inset 0 0 0 1px var(--sage-lo); }
 .cafe-item .ci-buy { grid-column: 3; grid-row: 2; min-height: 26px; padding: 0 8px; white-space: nowrap; }
 .cafe-item.seed .ci-tag { grid-row: span 2; align-self: center; }
-.cafe-item .ci-buy s { color: var(--muted); margin-right: 2px; }
+.cafe-item .ci-buy s { color: inherit; margin-right: 2px; }
 .cafe-note { display: flex; gap: 8px; align-items: center; min-height: 0; margin-top: 8px; line-height: 16px; }
 .cafe-note:empty { display: none; }
-.cafe-note { padding: 6px 8px; background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); animation: charm-hop 400ms steps(4); }
+.cafe-note { color: var(--on-sun); padding: 6px 8px; background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); animation: charm-hop 400ms steps(4); }
 .cafe-note b { color: var(--sage-deep); font-weight: normal; }
 .cafe-note .cn-charm img { display: block; width: 24px; image-rendering: pixelated; }
 .cafe-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .cafe-gh { flex: 1; display: flex; align-items: center; gap: 4px; color: var(--muted); line-height: 16px; }
-.cafe-gh.open { color: var(--sage-deep); }
+.cafe-gh.open { color: var(--success-text); }
 .cafe-gh .px { flex: 0 0 auto; }
 html.night .cafe-item .ci-art, html.night .cafe-item .ci-tag { --px-ink: #2b2530; }
 @keyframes charm-hop { 0% { transform: translateY(0); } 30% { transform: translateY(-6px); } 60% { transform: translateY(0); } 80% { transform: translateY(-2px); } 100% { transform: none; } }
 
 /* the seed deck: other seasons are locked until you have the greenhouse and that season's seeds */
-.deck-lock { display: grid; grid-template-columns: auto 1fr; gap: 4px 6px; align-items: start; margin-bottom: 6px; padding: 6px; background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); line-height: 16px; color: var(--ink); }
+.deck-lock { display: grid; grid-template-columns: auto 1fr; gap: 4px 6px; align-items: start; margin-bottom: 6px; padding: 6px; background: var(--sun-hi); box-shadow: inset 0 0 0 2px var(--sun-lo); line-height: 16px; color: var(--on-sun); }
 .deck-lock .dl-ico .px { display: block; margin-top: 2px; }
 .deck-lock .tog { grid-column: 1 / -1; justify-self: start; }
-.deck.locked .card:not(.back) { filter: grayscale(0.8); opacity: 0.55; }
+.deck.locked .card:not(.back) { filter: grayscale(0.8); }
 .deck-tabs .tog.locked:not(.on)::before, .season-tags .tog.locked::before { content: "🔒"; font-size: 9px; margin-right: 1px; filter: grayscale(1); }
 .floors .fl.locked span:nth-child(2) { display: inline-flex; align-items: center; gap: 2px; }
 .floors .fl.locked span:nth-child(2) .px { opacity: 0.8; }
@@ -505,8 +505,8 @@ html.night .linkish { color: var(--blue-hi); }
 .bag-slot .bs-art { display: grid; place-items: end center; width: 40px; height: 40px; background: #fff3d6; box-shadow: inset 0 0 0 2px var(--ink); padding-bottom: 3px; --px-ink: #2b2530; }
 .bag-slot .bs-art canvas { display: block; image-rendering: pixelated; max-height: 34px; }
 .bag-slot .bs-name { color: var(--ink); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.bag-slot .bs-n { position: absolute; right: 6px; top: 32px; padding: 0 2px; font-size: 12px; line-height: 12px; background: var(--ink); color: #fff8e8; }
-.bag-slot .bs-tag { position: absolute; left: 4px; top: 4px; padding: 0 2px; font-size: 10px; line-height: 12px; background: var(--sun-lo); color: #fff; }
+.bag-slot .bs-n { position: absolute; right: 6px; top: 32px; padding: 0 2px; font-size: 12px; line-height: 12px; background: var(--ink); color: var(--paper); }
+.bag-slot .bs-tag { position: absolute; left: 4px; top: 4px; padding: 0 2px; font-size: 10px; line-height: 12px; background: var(--sun-lo); color: var(--on-sun); }
 .bag-empty { padding: 6px 8px; background: var(--paper-2); box-shadow: inset 0 0 0 2px var(--paper-3); line-height: 16px; }
 #editor[data-for="bag"] .row { margin-top: 10px; }
 
@@ -515,3 +515,28 @@ html.night .linkish { color: var(--blue-hi); }
 .own-win-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
 .own-win-row { display: flex; align-items: center; gap: 4px; }
 .own-win-row b { font-weight: normal; width: 30px; color: var(--ink); }
+
+/* Keep tools, editable pixels and purchase controls inside a narrow viewport. */
+@media (max-width: 460px) {
+  :root { --hud-h: 112px; }
+  #dock.toolbar { top: 50px; left: 6px; right: 6px; justify-content: space-evenly; }
+  .tb { min-width: 0; flex: 1 1 0; max-width: 48px; }
+  #sill { top: var(--hud-h); }
+  .deck { grid-template-columns: repeat(auto-fit, 52px); }
+  .deck-head { flex-wrap: wrap; }
+  .own-win-list { grid-template-columns: 1fr; }
+  .ed-side { flex: 0 0 100px; }
+  #ed-grid, #ch-grid { max-width: calc(100% - 110px); }
+  .cafe-item { grid-template-columns: 44px minmax(0, 1fr); }
+  .cafe-item .ci-art { grid-column: 1; grid-row: 1 / 3; }
+  .cafe-item .ci-name, .cafe-item .ci-desc { grid-column: 2; }
+  .cafe-item .ci-tag, .cafe-item.seed .ci-tag, .cafe-item .ci-buy,
+  .cafe-item.item .ci-buy, .cafe-item.item .ci-qty { grid-column: 2; grid-row: auto; justify-self: start; }
+  .cafe-item .ci-buy { max-width: 100%; white-space: normal; }
+}
+
+#pop, #emotes {
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}

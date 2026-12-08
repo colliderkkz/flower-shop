@@ -7,7 +7,11 @@
 :root {
   --ink: #2b2530;
   --ink-2: #554a5c;
-  --muted: #8d8291;
+  --muted: #665b6b;
+  --on-sun: #4a3206;
+  --success-text: #356529;
+  --warning-text: #775109;
+  --error-text: #9e2c39;
   --page: #f3ead6;
   --page-2: #ede2ca;
   --paper: #fff8e8;
@@ -17,7 +21,7 @@
 
   --sage: #9fd17c; --sage-hi: #d4f2b8; --sage-lo: #5f9a48; --sage-deep: #3e7330;
   --blue: #5b82e0; --blue-hi: #b7d0ff; --blue-lo: #3456a8; --blue-deep: #233c7a;
-  --sun: #ffd23f; --sun-hi: #fff3b8; --sun-lo: #e0a21a; --sun-deep: #b07810;
+  --sun: #ffd23f; --sun-hi: #fff3b8; --sun-lo: #e0a21a; --sun-deep: #775109;
   --rose: #ff9aa2; --rose-hi: #ffe0e3; --rose-lo: #d9545f; --rose-deep: #a8323e;
   --red: #e60012;
 
@@ -33,7 +37,10 @@
 html.night {
   --ink: #f1eadb;
   --ink-2: #cfc6b4;
-  --muted: #9098b8;
+  --muted: #acb4d2;
+  --success-text: #b3df96;
+  --warning-text: #ffd477;
+  --error-text: #ffabb3;
   --page: #141834;
   --page-2: #171c3c;
   --paper: #262c58;
@@ -103,7 +110,7 @@ html.night .pw:not(.c-sage):not(.c-sun):not(.c-blue):not(.c-rose) { --fr: var(--
   --px-ink: #2b2530;
 }
 .pw-title .pw-name { white-space: nowrap; }
-.pw-title .pw-sub { opacity: 0.85; white-space: nowrap; }
+.pw-title .pw-sub { white-space: nowrap; }
 /* a strip of dotted grip between title and keys */
 .pw-title .pw-seam {
   flex: 1; height: 10px; min-width: 8px; margin: 0 4px;
@@ -235,10 +242,9 @@ html.night .pb:not(.sage):not(.sun):not(.blue):not(.rose) { --k: var(--fr-key-ni
 
 .pb.sage { --k: var(--fr-key-sage); --kd: var(--fr-key-sage-down); --face: var(--sage); --face-hover: #b2de92; --txt: #1d3a16; }
 .pb.sun { --k: var(--fr-key-sun); --kd: var(--fr-key-sun-down); --face: var(--sun); --face-hover: #ffde6e; --txt: #4a3206; }
-.pb.blue { --k: var(--fr-key-blue); --kd: var(--fr-key-blue-down); --face: var(--blue); --face-hover: #7096ec; --txt: #fff; }
+.pb.blue { --k: var(--fr-key-blue); --kd: var(--fr-key-blue-down); --face: var(--blue); --face-hover: #7096ec; --txt: #181528; }
 .pb.rose { --k: var(--fr-key-rose); --kd: var(--fr-key-rose-down); --face: var(--rose); --face-hover: #ffb0b6; --txt: #5c1520; }
 .pb.blue, .pb.sage, .pb.sun, .pb.rose { --px-ink: #2b2530; }
-.pb.blue { text-shadow: 1px 1px 0 var(--blue-deep); }
 
 .pb.sq { width: 34px; padding: 0; }
 .pb.sm { min-height: 28px; padding: 0 6px; }
@@ -324,7 +330,7 @@ html.night .ptab:hover { background: #3d3418; }
   white-space: nowrap;
 }
 .chip .px { display: block; }
-.chip.sys { background-color: var(--blue); color: #fff; border-image-source: var(--fr-plate-blue); text-shadow: 1px 1px 0 var(--blue-deep); --px-ink: #2b2530; }
+.chip.sys { background-color: var(--blue); color: #181528; border-image-source: var(--fr-plate-blue); text-shadow: none; --px-ink: #2b2530; }
 .chip.sage { background-color: var(--sage); color: #1d3a16; border-image-source: var(--fr-plate-sage); --px-ink: #2b2530; }
 .chip.sun { background-color: var(--sun); color: #4a3206; border-image-source: var(--fr-plate-sun); --px-ink: #2b2530; }
 .chip.rose { background-color: var(--rose); color: #5c1520; border-image-source: var(--fr-plate-rose); --px-ink: #2b2530; }

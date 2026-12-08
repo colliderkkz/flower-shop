@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, interactive-widget=resizes-content" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
   <title>花铺</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><rect x='5' y='10' width='6' height='4' fill='%23c8643c'/><rect x='4' y='9' width='8' height='2' fill='%23dc784b'/><rect x='7' y='6' width='2' height='3' fill='%234b8b3b'/><rect x='5' y='2' width='6' height='4' fill='%23e60012'/><rect x='7' y='3' width='2' height='2' fill='%23ffd166'/></svg>" />
   <link rel="preload" href="/fonts/fusion-pixel-12px.woff2" as="font" type="font/woff2" crossorigin />
@@ -259,6 +259,7 @@
     #emotes .rename .cta { border-color: var(--ink); background: var(--panel); padding: 0 8px; }
 
     #editor {
+      inset: 0; margin: auto; width: fit-content; height: fit-content;
       max-width: calc(100vw - 20px);
       max-height: calc(100dvh - 20px);
       overflow: auto;
@@ -279,7 +280,7 @@
     .deck-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     .deck-tabs { display: flex; gap: 4px; }
     .deck-tabs .tog.now { position: relative; }
-    .deck-tabs .tog.now::after { content: ""; position: absolute; right: -3px; top: -3px; width: 4px; height: 4px; background: #e60012; border: 1px solid var(--ink); }
+    .deck-tabs .tog.now::after { content: ""; position: absolute; right: 0; top: 0; width: 4px; height: 4px; background: #e60012; border: 1px solid var(--ink); }
     .deck { display: grid; grid-template-columns: repeat(5, 52px); gap: 5px; padding-top: 4px; min-height: 92px; }
     .deck-cap { margin-top: 6px; min-height: 2.6em; max-width: 290px; }
     .deck-season { margin-bottom: 6px; }
@@ -315,12 +316,12 @@
     .card.back .c-art { align-items: center; background: repeating-conic-gradient(#e60012 0 25%, #c4000f 0 50%) 0 0 / 8px 8px; font-size: 24px; }
     .card:hover:not(:disabled) { transform: translateY(-2px); }
     .card.sel { transform: translateY(-4px); box-shadow: 0 4px 0 var(--ink); outline: 2px solid var(--ink); outline-offset: 1px; }
-    .card:disabled { cursor: default; opacity: 0.35; }
+    .card:disabled { cursor: default; filter: grayscale(1); }
     .ed-main { display: flex; gap: 10px; align-items: flex-start; }
     .ed-kinds { display: flex; gap: 4px; margin-bottom: 8px; }
     .tog { border: 1px solid var(--ink); background: var(--panel); color: var(--ink); padding: 2px 8px; cursor: pointer; }
     .tog.on { background: var(--ink); color: var(--paper); }
-    .tog:disabled { opacity: 0.4; cursor: default; }
+    .tog:disabled { filter: grayscale(1); cursor: default; }
     .ed-tpl button.sel { border: 1px solid var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
     .ed-tpl button.off canvas { opacity: 0.2; }
     .ed-tpl button:disabled { cursor: default; }
@@ -330,8 +331,8 @@
     .own-house .step { display: flex; align-items: center; gap: 4px; }
     .own-house output { min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
     #ed-grid.fixed { cursor: default; }
-    #ed-grid { width: 176px; height: 352px; image-rendering: pixelated; cursor: crosshair; touch-action: none; border: 1px solid var(--ink); flex: 0 0 auto; }
-    #ch-grid { width: 208px; height: 320px; image-rendering: pixelated; cursor: crosshair; touch-action: none; border: 1px solid var(--ink); flex: 0 0 auto; }
+    #ed-grid { width: 176px; height: auto; image-rendering: pixelated; cursor: crosshair; touch-action: none; border: 1px solid var(--ink); flex: 0 0 auto; }
+    #ch-grid { width: 208px; height: auto; image-rendering: pixelated; cursor: crosshair; touch-action: none; border: 1px solid var(--ink); flex: 0 0 auto; }
     .ch-prev canvas { width: 87px; height: 66px; image-rendering: pixelated; border: 1px solid var(--line); display: block; }
     .ed-side { display: flex; flex-direction: column; gap: 10px; width: 100px; }
     .ch-imp { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 8px; max-width: 330px; }
