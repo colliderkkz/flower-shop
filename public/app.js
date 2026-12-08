@@ -2601,6 +2601,8 @@
     ed.deco = !lastOk && !artPresets.length && !draw && presets[0] ? presets[0].key : null;
     ed.preset = ed.deco || (artPresets.find((t) => t.art === start) || {}).key || null;
     if (ed.bitmap) ed.preset = null;
+    const importFurniture = kind === "furniture" && draw;
+    let resetImport;
     const rows = kind === "flower" ? ART_H + 7 : ART_H;
     editor.innerHTML = `
       <div class="pw-title ${G.tone}"><span class="pw-badge">${PX.icon(G.icon, 18)}</span><span class="pw-name">${G.title}</span><span class="pw-sub">${G.sub}</span><span class="pw-seam"></span><span class="pw-keys"><button class="pw-key" id="ed-x" aria-label="关闭">${PX.icon("close", 12)}</button></span></div>
@@ -2614,12 +2616,14 @@
           ${kind === "flower" ? `<div class="ed-pots" id="ed-pots"></div>
             <fieldset class="season-tags"><legend>花期</legend>${SEASONS.map((se) =>
               `<button type="button" class="tog" data-tag="${se}" aria-pressed="false">${SEASON_NAMES[se]}</button>`).join("")}</fieldset>` : ""}
+          ${importFurniture ? photoPicker("导入图片", "像素家具") : ""}
           <div class="ed-fields">
             <input class="inp" id="ed-name" maxlength="12" placeholder="署名" value="${esc(myName)}" />
             <input class="inp" id="ed-note" maxlength="24" placeholder="${G.note}" />
           </div>
         </div>
       </div>
+      ${importFurniture ? photoOptions() : ""}
       <div class="row">
         <button class="cta light" id="ed-cancel" aria-label="关闭">×</button>
         <button class="cta grow" id="ed-place">${G.place}</button>
@@ -2749,6 +2753,7 @@
         b.appendChild(miniCanvas(t.art, ed.pot, "bloom", kind));
       }
       b.onclick = () => {
+        resetImport?.();
         if (t.fixture) {
           ed.deco = t.key;
           ed.sourceKey = t.key;
@@ -2885,6 +2890,18 @@
       grid.addEventListener("pointerup", () => { ed.drawing = false; });
     }
     grid.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    if (importFurniture) {
+      resetImport = bindPhotoImport(grid, { w: ART_W, h: ART_H, palette: PAL, fit: "contain" }, (pixels, palette) => {
+        ed.bitmap = ed.sourceKey = ed.deco = ed.preset = null;
+        ed.art = pixels;
+        ed.palette = palette;
+        pal.querySelectorAll("button").forEach((b, i) => { if (i) b.style.background = palette[i]; });
+        custom.value = palette[ed.color || 1];
+        markSel();
+        renderGrid();
+      });
+    }
 
     editor.querySelector("#ed-cancel").onclick = leave;
     editor.querySelector("#ed-place").onclick = () => {
@@ -3529,6 +3546,74 @@
     editor.dataset.for = "owner";
   }
 
+  function photoPicker(label, subject) {
+    return `<button type="button" class="cta light" id="ch-photo" title="选一张图片，自动生成${subject}（也可以拖进画板或粘贴）">${label}</button>
+      <input type="file" id="ch-file" accept="image/*" hidden />`;
+  }
+
+  function photoOptions() {
+    return `<div class="ch-imp" id="ch-imp" hidden>
+        <label><input type="checkbox" data-o="removeBg" checked />去背景</label>
+        <label><input type="checkbox" data-o="outline" checked />描边</label>
+        <label>配色 <select data-o="adaptive"><option value="1">照片原色</option><option value="">店里的颜色</option></select></label>
+        <span class="muted" id="ch-imp-msg" aria-live="polite"></span>
+      </div>`;
+  }
+
+  function bindPhotoImport(grid, options, apply) {
+    const panel = editor.querySelector("#ch-imp");
+    const message = panel.querySelector("#ch-imp-msg");
+    const file = editor.querySelector("#ch-file");
+    let photo = null;
+    let request = 0;
+    const reset = () => {
+      request++;
+      photo?.close();
+      photo = null;
+      panel.hidden = true;
+    };
+    const convert = () => {
+      if (!photo) return;
+      const opt = (key) => panel.querySelector(`[data-o=${key}]`);
+      const adaptive = !!opt("adaptive").value;
+      try {
+        const result = PXIZE.fromImage(photo, { ...options, ink: 1, adaptive, colors: adaptive ? 0 : 8,
+          removeBg: opt("removeBg").checked, outline: opt("outline").checked });
+        if (!result.idx.some((v) => v >= 0)) {
+          message.textContent = "没有可用的像素，请换一张图片";
+          return;
+        }
+        apply(result.idx.map((v) => Math.max(0, v).toString(16)), result.palette);
+        message.textContent = "转好啦，可以接着画";
+      } catch {
+        message.textContent = "转换失败，请换一张图片";
+      }
+    };
+    const load = async (f) => {
+      if (!f) return;
+      reset();
+      const current = request;
+      panel.hidden = false;
+      message.textContent = "正在转换图片…";
+      const bitmap = await PXIZE.decode(f);
+      if (current !== request || !grid.isConnected) { bitmap?.close(); return; }
+      if (!bitmap) { message.textContent = "打不开这张图，换成 15MB 以内的 JPG 或 PNG 试试"; return; }
+      photo = bitmap;
+      convert();
+    };
+    editor.querySelector("#ch-photo").onclick = () => file.click();
+    file.onchange = () => { load(file.files[0]); file.value = ""; };
+    panel.onchange = convert;
+    grid.ondragover = (e) => { e.preventDefault(); grid.classList.add("drop"); };
+    grid.ondragleave = () => grid.classList.remove("drop");
+    grid.ondrop = (e) => { e.preventDefault(); grid.classList.remove("drop"); load(e.dataTransfer.files[0]); };
+    editor.onpaste = (e) => {
+      const f = e.clipboardData?.files[0];
+      if (f && grid.isConnected) { e.preventDefault(); load(f); }
+    };
+    return reset;
+  }
+
   // ---------- character editor ----------
   const ch = { art: null, color: 1, drawing: false, erase: false };
 
@@ -3554,18 +3639,12 @@
           <div class="ed-pal" id="ch-pal"></div>
           <label class="ed-custom" title="修改选中的颜色，同色像素会一起变化">自选颜色<input type="color" id="ch-custom" aria-label="修改当前颜色" /></label>
           <div class="ch-prev"><canvas width="${CHAR_W * 2 + 3}" height="${CHAR_H + 2}"></canvas></div>
-          <button class="cta light" id="ch-photo" title="选一张照片，自动变成像素小人（也可以拖进画板或粘贴）">导入照片</button>
-          <input type="file" id="ch-file" accept="image/*" hidden />
+          ${photoPicker("导入照片", "像素小人")}
           <button class="cta light" id="ch-reset">原来的样子</button>
           <button class="cta light" id="ch-clear">清空</button>
         </div>
       </div>
-      <div class="ch-imp" id="ch-imp" hidden>
-        <label><input type="checkbox" data-o="removeBg" checked />去背景</label>
-        <label><input type="checkbox" data-o="outline" checked />描边</label>
-        <label>配色 <select data-o="adaptive"><option value="1">照片原色</option><option value="">店里的颜色</option></select></label>
-        <span class="muted" id="ch-imp-msg" aria-live="polite"></span>
-      </div>
+      ${photoOptions()}
       <div class="row">
         <button class="cta light" id="ch-cancel" aria-label="关闭">×</button>
         <button class="cta grow" id="ch-wear">换上</button>
@@ -3621,40 +3700,14 @@
     });
     grid.addEventListener("contextmenu", (e) => e.preventDefault());
 
-    // ---- a photo becomes a drawing you can keep editing (public/pixelize.js) ----
-    let photo = null; // kept so the options can redo the conversion
-    const imp = editor.querySelector("#ch-imp");
-    const impMsg = editor.querySelector("#ch-imp-msg");
-    const fileIn = editor.querySelector("#ch-file");
-    const fromPhoto = () => {
-      if (!photo) return;
-      const opt = (k) => imp.querySelector(`[data-o=${k}]`);
-      const adaptive = !!opt("adaptive").value;
-      const r = PXIZE.fromImage(photo, { w: CHAR_W, h: CHAR_H, palette: CPAL, ink: 1, adaptive, colors: adaptive ? 0 : 8,
-        removeBg: opt("removeBg").checked, outline: opt("outline").checked });
-      ch.art = r.idx.map((v) => (v < 0 ? 0 : v).toString(16));
-      ch.palette = r.palette;
-      pal.querySelectorAll("button").forEach((b, i) => { if (i) b.style.background = ch.palette[i]; });
-      custom.value = ch.palette[ch.color || 1];
-      store.set("fs_sprite_draft", encodeDrawing(ch.art, ch.palette, CPAL));
+    bindPhotoImport(grid, { w: CHAR_W, h: CHAR_H, palette: CPAL }, (pixels, palette) => {
+      ch.art = pixels;
+      ch.palette = palette;
+      pal.querySelectorAll("button").forEach((b, i) => { if (i) b.style.background = palette[i]; });
+      custom.value = palette[ch.color || 1];
+      store.set("fs_sprite_draft", encodeDrawing(pixels, palette, CPAL));
       renderCharGrid();
-    };
-    const loadPhoto = async (f) => {
-      if (!f) return;
-      imp.hidden = false;
-      const bmp = await PXIZE.decode(f);
-      if (!bmp) { impMsg.textContent = "打不开这张图，换成 15MB 以内的 JPG 或 PNG 试试"; return; }
-      photo = bmp;
-      impMsg.textContent = "转好啦，可以接着画";
-      fromPhoto();
-    };
-    editor.querySelector("#ch-photo").onclick = () => fileIn.click();
-    fileIn.onchange = () => { loadPhoto(fileIn.files[0]); fileIn.value = ""; };
-    imp.onchange = fromPhoto;
-    grid.addEventListener("dragover", (e) => { e.preventDefault(); grid.classList.add("drop"); });
-    grid.addEventListener("dragleave", () => grid.classList.remove("drop"));
-    grid.addEventListener("drop", (e) => { e.preventDefault(); grid.classList.remove("drop"); loadPhoto(e.dataTransfer.files[0]); });
-    editor.onpaste = (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f && editor.querySelector("#ch-grid") === grid) { e.preventDefault(); loadPhoto(f); } };
+    });
 
     editor.querySelector("#ch-reset").onclick = () => { ch.art = spriteFromLook(myLook).split(""); ch.palette = CPAL.slice(); pal.querySelectorAll("button").forEach((b, i) => { if (i) b.style.background = ch.palette[i]; }); custom.value = ch.palette[ch.color || 1]; renderCharGrid(); };
     editor.querySelector("#ch-clear").onclick = () => { ch.art = "0".repeat(CHAR_LEN).split(""); renderCharGrid(); };
@@ -3760,6 +3813,7 @@
   }
 
   function closeEditor() {
+    editor.onpaste = null;
     editor.classList.remove("open");
     delete editor.dataset.for;
     editor.innerHTML = "";

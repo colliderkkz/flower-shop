@@ -165,14 +165,15 @@
   function fromImage(img, opts = {}) {
     const w = opts.w || 16, h = opts.h || 16, sw = w * 8, sh = h * 8;
     const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-    const k = Math.min(iw / w, ih / h), cw = w * k, chh = h * k;
+    const scale = opts.fit === "contain" ? Math.min(sw / iw, sh / ih) : Math.max(sw / iw, sh / ih);
+    const dw = iw * scale, dh = ih * scale;
     const cv = document.createElement("canvas");
     cv.width = sw;
     cv.height = sh;
     const g = cv.getContext("2d", { willReadFrequently: true });
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = "high";
-    g.drawImage(img, (iw - cw) / 2, (ih - chh) / 2, cw, chh, 0, 0, sw, sh);
+    g.drawImage(img, (sw - dw) / 2, (sh - dh) / 2, dw, dh);
     return convert(g.getImageData(0, 0, sw, sh).data, sw, sh, opts);
   }
 
