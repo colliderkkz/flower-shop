@@ -256,8 +256,8 @@ html.night .pop-note { background-color: #3d3418; color: #fff3b8; }
 #editor .row { margin-top: 14px; gap: 8px; }
 
 /* emote palette */
-#emotes { padding: 12px; width: 252px; }
-#emotes.open { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+#emotes { padding: 12px; width: 300px; }
+#emotes.open { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 80px), 1fr)); gap: 4px; }
 #emotes > .pw-title { grid-column: 1 / -1; margin: -12px -12px 8px; }
 #emotes .rename { margin-bottom: 6px; gap: 6px; align-items: center; }
 #emotes button[data-e] {
@@ -267,6 +267,7 @@ html.night .pop-note { background-color: #3d3418; color: #fff3b8; }
   background: var(--paper-2) padding-box;
   color: var(--ink);
   font: 12px/12px var(--font-px);
+  white-space: nowrap;
   padding: 0;
 }
 html.night #emotes button[data-e] { border-image-source: var(--fr-plate-night); }
