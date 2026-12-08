@@ -3,6 +3,8 @@
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const MAX = 280;
+  const REPLY_PREVIEW = 2;
+  const openThreads = new Set();
   const seg = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("zh", { granularity: "grapheme" }) : null;
   const glen = (s) => (seg ? [...seg.segment(s)].length : Array.from(s).length);
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,6 +56,7 @@
   let connected = false;
   let revision = 0;
   let cursor = 0;
+  let paginated = false;
   function request(op, fields = {}) {
     const req = fields.req || crypto.randomUUID();
     return new Promise((resolve, reject) => {
@@ -71,11 +74,19 @@
     const ticket = ++revision;
     st.loading = true;
     try {
-      const data = await request("list", {before:append ? cursor : 0});
+      const previousEnd = st.open && !append && paginated ? cursor : 0;
+      let data = await request("list", {before:append ? cursor : 0});
       if (ticket !== revision) return;
-      const expanded = new Set(st.posts.filter(p => p.open).map(p => p.id));
-      const items = data.posts.map(p => ({...p, open:expanded.has(p.id)}));
-      st.posts = append ? [...st.posts, ...items] : items;
+      const items = append ? [...st.posts, ...data.posts] : [...data.posts];
+      const firstPageSize = data.posts.length;
+      // A live refresh must keep the older pages the reader has already reached.
+      while (previousEnd && data.more && items.at(-1)?.id > previousEnd) {
+        data = await request("list", {before:items.at(-1).id});
+        if (ticket !== revision) return;
+        items.push(...data.posts);
+      }
+      st.posts = items;
+      paginated = items.length > firstPageSize;
       cursor = st.posts.at(-1)?.id || 0;
       st.done = !data.more;
       renderPeek();
@@ -147,8 +158,8 @@
     .replace('class="avatar"', `class="avatar who" data-who="${whoOf(a, item)}" role="button" tabindex="0" aria-label="看看 ${esc(a.id === ME.id ? ME.name : a.name)} 的主页"`);
   function replyHtml(r) {
     const mine = r.author.id === ME.id;
-    return `<div class="reply ${mine ? "mine" : ""}">${whoAv(r.author, 20, r.id)}
-      <div class="bub"><div class="post-head"><span class="name who" data-who="${whoOf(r.author, r.id)}">${esc(mine ? ME.name : r.author.name)}</span><time>${ago(r.at)}</time></div>
+    return `<div class="reply ${mine ? "mine" : ""}" data-reply-id="${r.id}">${whoAv(r.author, 20, r.id)}
+      <div class="bub"><div class="post-head"><span class="name">${esc(mine ? ME.name : r.author.name)}</span><time>${ago(r.at)}</time></div>
       <div class="post-body">${esc(r.text)}</div></div></div>`;
   }
   function postHtml(p) {
@@ -160,6 +171,9 @@
       </article>`;
     }
     const mine = p.author.id === ME.id;
+    const expanded = openThreads.has(p.id);
+    const replies = expanded ? p.replies : p.replies.slice(0, REPLY_PREVIEW);
+    const replyLabel = expanded ? "收起" : p.replies.length > REPLY_PREVIEW ? `查看全部 ${p.replies.length} 条回复` : "回复";
     return `<article class="post" data-id="${p.id}">
       ${whoAv(p.author, 32, p.id)}
       <div class="post-head"><span class="name who" data-who="${whoOf(p.author, p.id)}">${esc(mine ? ME.name : p.author.name)}</span><span class="uid">${uid(p.author)}</span>${p.flags ? `<span class="chip">举报 ${p.flags}</span>` : ""}${mine ? `<span class="chip sage">我</span>` : ""}<time datetime="${new Date(p.at).toISOString()}">${ago(p.at)}</time></div>
@@ -168,14 +182,14 @@
         ${p.flower ? flowerCard(p.flower) : ""}
         <div class="post-acts">
           <button class="pg like" data-act="like" aria-pressed="${p.liked}" aria-label="点赞，${p.likes} 个">${PX.icon(p.liked ? "heart" : "heart-off", 12)}<span class="n">${p.likes || ""}</span></button>
-          <button class="pg" data-act="reply" aria-expanded="${!!p.open}" aria-label="回复，${p.replies.length} 条">${PX.icon("reply", 12)}<span class="n">${p.replies.length || ""}</span></button>
+          <button class="pg" data-act="reply" aria-expanded="${expanded}">${PX.icon("reply", 12)}${replyLabel}</button>
           <span class="spacer"></span>
           <button class="pg" data-act="more" aria-label="更多">${PX.icon("more", 12)}</button>
         </div>
       </div>
-      ${p.open ? `<div class="replies">${p.replies.map(replyHtml).join("")}
-        <form class="reply-form" data-reply="${p.id}"><input class="pin" maxlength="560" placeholder="回复 ${esc(mine ? "大家" : p.author.name)}…" aria-label="写回复" />
-        <button class="pb sage" type="submit">${PX.icon("post", 12)}回复</button></form></div>` : ""}
+      ${replies.length || expanded ? `<div class="replies">${replies.map(replyHtml).join("")}
+        ${expanded ? `<form class="reply-form" data-reply="${p.id}"><input class="pin" maxlength="560" placeholder="回复 ${esc(mine ? "大家" : p.author.name)}…" aria-label="写回复" />
+        <button class="pb sage" type="submit">${PX.icon("post", 12)}回复</button></form>` : ""}</div>` : ""}
     </article>`;
   }
   function emptyHtml() {
@@ -242,7 +256,7 @@
     if (!sc || !list) return;
     const top = sc.scrollTop;
     const active = document.activeElement;
-    const reply = active?.closest("[data-reply]");
+    const reply = active?.matches(".reply-form input") && active.closest("[data-reply]");
     const draft = reply ? {id:reply.dataset.reply, text:active.value, caret:active.selectionStart} : null;
     if (st.loadingFirst) {
       list.innerHTML = '<div class="skel"><i class="a"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i></div>'.repeat(4);
@@ -359,7 +373,7 @@
   feedEl.addEventListener("click", (e) => {
     const t = e.target.closest("[data-act], [data-tab], .fcard, [data-go], [data-who]");
     if (!t) return;
-    if (t.dataset.who) { profile(t.dataset.who === "me" ? null : Number(t.dataset.who)); return; }
+    if (t.dataset.who) { profile(t.dataset.who === "me" ? null : Number(t.dataset.who), t); return; }
     if (t.dataset.tab) {
       st.tab = t.dataset.tab;
       renderShell(); // 「我的」 swaps the list for my profile
@@ -376,13 +390,17 @@
     const post = findPost(Number(t.closest("[data-id]")?.dataset.id));
     if (act === "fold") { const f = feedEl.classList.toggle("folded"); t.setAttribute("aria-expanded", String(!f)); }
     else if (act === "close") close();
-    else if (act === "back") { st.view = null; renderShell(); if (st.tab === "mine") loadMine(); }
+    else if (act === "back") backFromProfile();
     else if (act === "edit-profile") openProfileEditor();
     else if (act === "cafe") { if (innerWidth <= 720) close(); window.__shop.openCafe(); }
     else if (act === "compose") compose();
     else if (act === "show-new") showNew();
     else if (act === "like" && post) like(post, t);
-    else if (act === "reply" && post) { post.open = !post.open; renderList(); if (post.open) $(`[data-reply="${post.id}"] input`, feedEl)?.focus(); }
+    else if (act === "reply" && post) {
+      if (openThreads.has(post.id)) openThreads.delete(post.id); else openThreads.add(post.id);
+      renderList();
+      $(`[data-id="${post.id}"] [data-act="reply"]`, feedEl)?.focus({preventScroll:true});
+    }
     else if (act === "more" && post) menu(post, t);
   });
   feedEl.addEventListener("keydown", (e) => {
@@ -489,10 +507,10 @@
   const findPost = (id) => [...st.posts, ...(st.view?.data?.posts || []), ...(st.mineData?.posts || [])].find((p) => p.id === id);
   // the profile whose posts the list is showing, if any
   const profData = () => (st.view ? st.view.data || { posts: null } : st.tab === "mine" ? st.mineData : null);
-  function profile(of) {
+  function profile(of, trigger) {
     if (!st.open) open();
-    if (of === null || of === undefined) {
-      // 「我的」 is my profile; there is no second page for it
+    const post = trigger?.closest("[data-id]");
+    if (of == null && !post) {
       st.view = null;
       st.tab = "mine";
       renderShell();
@@ -500,9 +518,28 @@
       loadMine();
       return;
     }
-    st.view = { of, data: null };
+    const sc = $(".feed-scroll", feedEl);
+    const anchor = trigger?.closest("[data-reply-id], [data-id]");
+    let selector = null;
+    if (anchor) {
+      selector = anchor.dataset.replyId ? `[data-reply-id="${anchor.dataset.replyId}"]` : `[data-id="${anchor.dataset.id}"]`;
+    }
+    st.view = {
+      of, data: null, previous: st.view, top: sc.scrollTop, anchor: selector,
+      offset: anchor ? anchor.getBoundingClientRect().top - sc.getBoundingClientRect().top : 0,
+    };
     renderShell();
     loadView();
+  }
+  function backFromProfile() {
+    const from = st.view;
+    st.view = from.previous;
+    renderShell();
+    const sc = $(".feed-scroll", feedEl);
+    const anchor = from.anchor && $(from.anchor, sc);
+    sc.scrollTop = anchor ? sc.scrollTop + anchor.getBoundingClientRect().top - sc.getBoundingClientRect().top - from.offset : from.top;
+    if (st.view) loadView();
+    else if (st.tab === "mine") loadMine();
   }
   async function loadView() {
     const view = st.view;
@@ -534,7 +571,7 @@
     feedEl.innerHTML = `
       <div class="pw-title"><span class="pw-badge">${PX.icon("face", 18)}</span><span class="pw-name">${esc(name || "个人主页")}</span><span class="pw-sub">PROFILE</span><span class="pw-seam"></span>
         <span class="pw-keys"><button class="pw-key" data-act="fold" aria-label="收起" aria-expanded="true">${PX.icon("fold", 12)}</button><button class="pw-key" data-act="close" aria-label="关闭 Flower Feed">${PX.icon("close", 12)}</button></span></div>
-      <div class="prof-bar"><button class="pb sm" data-act="back">${PX.icon("back", 12)}返回动态</button><span class="muted">个人主页</span></div>
+      <div class="prof-bar"><button class="pb sm" data-act="back">${PX.icon("back", 12)}${st.view.previous || st.tab === "mine" ? "返回主页" : "返回动态"}</button><span class="muted">个人主页</span></div>
       <div class="feed-scroll" tabindex="-1">${d ? profileBodyHtml(d, false) : `<div class="prof-skel">正在打开…</div>`}
       </div>`;
     if (!d) return;
